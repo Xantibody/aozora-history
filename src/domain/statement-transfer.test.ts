@@ -4,7 +4,9 @@ import type { StatementEntry } from "./statement.ts";
 import { unrecordedTransfers } from "./statement-transfer.ts";
 
 const WALLET = { id: "1", name: "01: お財布" };
+const SAVINGS = { id: "2", name: "02: 積立" };
 const PAYMENTS = { id: "3", name: "03: 支払い箱" };
+const TRAVEL = { id: "4", name: "04: 旅行" };
 
 const december = (day: number, hour: number, minute: number): number =>
   new Date(2026, 11, day, hour, minute).getTime();
@@ -20,6 +22,19 @@ function snapshot(takenAt: number, wallet: number, payments: number): BalanceSna
       { ...WALLET, balance: wallet },
       { ...PAYMENTS, balance: payments },
     ],
+  };
+}
+
+/** お財布と支払い箱のほかの口座も持つ残高記録 */
+function balancesAt(takenAt: number, balances: [typeof WALLET, number][]): BalanceSnapshot {
+  return {
+    takenAt,
+    updatedAt: null,
+    accounts: balances.map(([account, balance]) => ({
+      id: account.id,
+      name: account.name,
+      balance,
+    })),
   };
 }
 
@@ -126,18 +141,53 @@ describe("unrecordedTransfers", () => {
     expect(unrecordedTransfers(snapshots, [recorded], statements)).toStrictEqual([]);
   });
 
-  it("同じ日・同じ金額が別々の口座に入っていたら、どちらへの振替か決めない", () => {
+  it("同じ日・同じ金額が別々の口座に入っていても、摘要の口座名で相手を見分ける", () => {
     const snapshots = [
-      snapshot(december(12, 9, 0), 30_000, 10_000),
-      snapshot(december(16, 9, 0), 28_000, 11_000),
+      balancesAt(december(12, 9, 0), [
+        [WALLET, 30_000],
+        [SAVINGS, 50_000],
+        [PAYMENTS, 10_000],
+      ]),
+      balancesAt(december(16, 9, 0), [
+        [WALLET, 28_000],
+        [SAVINGS, 51_000],
+        [PAYMENTS, 11_000],
+      ]),
     ];
     const statements = [
       ...accountLines(WALLET.id, [
         ["2026-12-14", -1000, 29_000, "振替 02: 積立"],
         ["2026-12-14", -1000, 28_000, "振替 03: 支払い箱"],
       ]),
-      ...accountLines("2", [["2026-12-14", 1000, 51_000, "振替 01: お財布"]]),
+      ...accountLines(SAVINGS.id, [["2026-12-14", 1000, 51_000, "振替 01: お財布"]]),
       ...accountLines(PAYMENTS.id, [["2026-12-14", 1000, 11_000, "振替 01: お財布"]]),
+    ];
+
+    expect(unrecordedTransfers(snapshots, [], statements)).toStrictEqual([
+      { transferredAt: endOfDecember(14), from: WALLET, to: SAVINGS, amount: 1000 },
+      { transferredAt: endOfDecember(14), from: WALLET, to: PAYMENTS, amount: 1000 },
+    ]);
+  });
+
+  it("摘要の口座名と食い違う入金とは組まない", () => {
+    // お財布から積立へ、旅行から支払い箱へ同じ日に1,000円ずつ。明細があるのはお財布と支払い箱だけ
+    const snapshots = [
+      balancesAt(december(12, 9, 0), [
+        [WALLET, 30_000],
+        [SAVINGS, 50_000],
+        [PAYMENTS, 10_000],
+        [TRAVEL, 20_000],
+      ]),
+      balancesAt(december(16, 9, 0), [
+        [WALLET, 29_000],
+        [SAVINGS, 51_000],
+        [PAYMENTS, 11_000],
+        [TRAVEL, 19_000],
+      ]),
+    ];
+    const statements = [
+      ...accountLines(WALLET.id, [["2026-12-14", -1000, 29_000, "振替 02: 積立"]]),
+      ...accountLines(PAYMENTS.id, [["2026-12-14", 1000, 11_000, "振替 04: 旅行"]]),
     ];
 
     expect(unrecordedTransfers(snapshots, [], statements)).toStrictEqual([]);

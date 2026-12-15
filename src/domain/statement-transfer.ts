@@ -50,35 +50,56 @@ function incomingByKey(lines: AccountLine[]): Map<string, AccountLine[]> {
   return byKey;
 }
 
+/** 残高記録に出てきた、口座ごとの名前。改名した口座は前の名前も持つ */
+type AccountNames = Map<string, Set<string>>;
+
+function namesById(snapshots: BalanceSnapshot[]): AccountNames {
+  const names: AccountNames = new Map();
+  for (const account of snapshots.flatMap((snapshot) => snapshot.accounts)) {
+    names.set(account.id, (names.get(account.id) ?? new Set()).add(account.name));
+  }
+  return names;
+}
+
+/** 出金側と入金側の摘要が、互いの口座の名前を指しているか */
+function namesEachOther(from: AccountLine, to: AccountLine, names: AccountNames): boolean {
+  return (
+    names.get(to.accountId)?.has(counterpartName(from)) === true &&
+    names.get(from.accountId)?.has(counterpartName(to)) === true
+  );
+}
+
 /**
- * 出金側の明細と同じ日・同じ金額で、別の口座に入った明細。
+ * 出金側の明細と同じ日・同じ金額で、摘要が互いの口座を指している入金側の明細。
+ *
+ * 日付と金額だけでは、一部の口座の明細しか取り込めていないときに、別々の振替の
+ * 出金側と入金側を組んでしまう。摘要の口座名を残高記録の名前と照らし、
+ * 記録に出てこない名前(残高を記録し始める前に改名した口座など)では組まない。
  * 入金側の口座が1つに絞れるときだけ選ぶ。同じ口座への同額の振替が
  * 2件あるのは構わない(どちらと組んでも同じ振替になる)
  */
 function counterpartOf(
   from: AccountLine,
-  incoming: Map<string, AccountLine[]>,
-  used: Set<AccountLine>,
+  candidates: AccountLine[],
+  names: AccountNames,
 ): AccountLine | null {
-  const candidates = (incoming.get(pairKey(from)) ?? []).filter(
-    (line) => !used.has(line) && line.accountId !== from.accountId,
+  const matched = candidates.filter(
+    (line) => line.accountId !== from.accountId && namesEachOther(from, line, names),
   );
-  const [to] = candidates;
-  return to !== undefined && new Set(candidates.map((line) => line.accountId)).size === 1
-    ? to
-    : null;
+  const [to] = matched;
+  return to !== undefined && new Set(matched.map((line) => line.accountId)).size === 1 ? to : null;
 }
 
 /** 口座別明細から組める、振替の出金側と入金側の組 */
-function statementPairs(statements: StatementEntry[]): StatementPair[] {
+function statementPairs(statements: StatementEntry[], names: AccountNames): StatementPair[] {
   const lines = statements.filter((line) => isTransferLine(line));
   const incoming = incomingByKey(lines);
-  const used = new Set<AccountLine>();
   const pairs: StatementPair[] = [];
   for (const from of lines.filter((line) => line.amount < 0)) {
-    const to = counterpartOf(from, incoming, used);
+    const unpaired = incoming.get(pairKey(from)) ?? [];
+    const to = counterpartOf(from, unpaired, names);
     if (to !== null) {
-      used.add(to);
+      unpaired.splice(unpaired.indexOf(to), 1);
       pairs.push({ from, to });
     }
   }
@@ -204,7 +225,7 @@ export function unrecordedTransfers(
   const byAccount = linesByAccount(statements);
   const lineAt = (line: AccountLine): number | null =>
     placedAt(snapshots, byAccount.get(line.accountId) ?? [], line);
-  const found = statementPairs(statements).flatMap((pair) => {
+  const found = statementPairs(statements, namesById(snapshots)).flatMap((pair) => {
     // 取り消してやり直した振替では、片方の口座の残高が同じ値を行き来して
     // その口座の明細からは決まらない。同じ取引なので、もう片方で決まればよい
     const transferredAt = lineAt(pair.from) ?? lineAt(pair.to);

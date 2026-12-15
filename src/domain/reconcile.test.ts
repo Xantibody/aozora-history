@@ -8,12 +8,14 @@ import { reconcile } from "./reconcile.ts";
 const WALLET = { id: "1", name: "01: お財布" };
 const SAVINGS = { id: "2", name: "02: 積立" };
 const PAYMENTS = { id: "3", name: "03: 支払い箱" };
+const TRAVEL = { id: "4", name: "04: 旅行" };
 
 function snapshot(takenAt: number, balances: Record<string, number>): BalanceSnapshot {
   const named: Record<string, string> = {
     [WALLET.id]: WALLET.name,
     [SAVINGS.id]: SAVINGS.name,
     [PAYMENTS.id]: PAYMENTS.name,
+    [TRAVEL.id]: TRAVEL.name,
   };
   return {
     takenAt,
@@ -256,5 +258,25 @@ describe("reconcile", () => {
       afternoon,
     ]);
     expect(result.changes.map((change) => change.externalDelta)).toStrictEqual([0, 0, 0, 0]);
+  });
+
+  it("摘要の口座名と食い違う出金と入金は振替として組まず、差額のまま残す", () => {
+    // 同じ日にお財布から積立へ、旅行から支払い箱へ1,000円ずつ振り替えた。
+    // 明細を取り込めたのはお財布と支払い箱だけ
+    const snapshots = [
+      snapshot(december(12, 9, 0), { "1": 30_000, "2": 50_000, "3": 10_000, "4": 20_000 }),
+      snapshot(december(16, 9, 0), { "1": 29_000, "2": 51_000, "3": 11_000, "4": 19_000 }),
+    ];
+    const statements = [
+      ...accountLines(WALLET.id, [["2026-12-14", -1000, 29_000, "振替 02: 積立"]]),
+      ...accountLines(PAYMENTS.id, [["2026-12-14", 1000, 11_000, "振替 04: 旅行"]]),
+    ];
+
+    const result = reconcile({ snapshots, transfers: [], statements });
+
+    expect(result.transfers).toStrictEqual([]);
+    expect(result.changes.map((change) => change.externalDelta)).toStrictEqual([
+      -1000, 1000, 1000, -1000,
+    ]);
   });
 });
