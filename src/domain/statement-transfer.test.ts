@@ -155,4 +155,33 @@ describe("unrecordedTransfers", () => {
 
     expect(unrecordedTransfers(snapshots, [], statements)).toStrictEqual([]);
   });
+
+  it("振替の記録は、同じ区間にある明細の組とだけ突き合わせる", () => {
+    // 同じ日・同じ額の振替が昼の残高記録をはさんで2回あり、記録できたのは午後の分だけ
+    const snapshots = [
+      snapshot(december(13, 21, 0), 30_000, 10_000),
+      snapshot(december(14, 12, 0), 29_000, 11_000),
+      snapshot(december(14, 21, 0), 28_000, 12_000),
+    ];
+    const afternoon = {
+      transferredAt: december(14, 15, 0),
+      from: WALLET,
+      to: PAYMENTS,
+      amount: 1000,
+    };
+    const statements = [
+      ...accountLines(WALLET.id, [
+        ["2026-12-14", -1000, 29_000, "振替 03: 支払い箱"],
+        ["2026-12-14", -1000, 28_000, "振替 03: 支払い箱"],
+      ]),
+      ...accountLines(PAYMENTS.id, [
+        ["2026-12-14", 1000, 11_000, "振替 01: お財布"],
+        ["2026-12-14", 1000, 12_000, "振替 01: お財布"],
+      ]),
+    ];
+
+    expect(unrecordedTransfers(snapshots, [afternoon], statements)).toStrictEqual([
+      { transferredAt: december(14, 12, 0), from: WALLET, to: PAYMENTS, amount: 1000 },
+    ]);
+  });
 });

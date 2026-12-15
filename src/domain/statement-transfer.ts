@@ -85,16 +85,33 @@ function statementPairs(statements: StatementEntry[]): StatementPair[] {
   return pairs;
 }
 
-/** 振替ページで記録できた振替と同じ組を除く。記録1件が明細の組1つを打ち消す */
-function withoutRecorded(pairs: StatementPair[], transfers: TransferRecord[]): StatementPair[] {
+/** その時刻を受け持つ区間が終わる残高記録の位置。最後の記録より後なら -1 */
+function intervalEnd(snapshots: BalanceSnapshot[], at: number): number {
+  return snapshots.findIndex((snapshot) => snapshot.takenAt >= at);
+}
+
+/**
+ * 振替ページで記録できた振替と同じ組を除く。記録1件が明細の組1つを打ち消す。
+ *
+ * 突き合わせるのは同じ区間に置いた組とだけ。同じ日・同じ額の振替が残高記録を
+ * はさんで2回あると、日付だけではどちらの組の記録か分からない。別の区間の組を
+ * 消すと、記録した区間では同じ振替を二重に数え、消した側の区間には差額が残る
+ */
+function withoutRecorded(
+  found: TransferRecord[],
+  transfers: TransferRecord[],
+  snapshots: BalanceSnapshot[],
+): TransferRecord[] {
   const left = new Set(transfers);
-  return pairs.filter((pair) => {
+  return found.filter((candidate) => {
     const recorded = [...left].find(
       (transfer) =>
-        transfer.from.id === pair.from.accountId &&
-        transfer.to.id === pair.to.accountId &&
-        transfer.amount === pair.to.amount &&
-        valueDateOf(transfer.transferredAt) === pair.from.valueDate,
+        transfer.from.id === candidate.from.id &&
+        transfer.to.id === candidate.to.id &&
+        transfer.amount === candidate.amount &&
+        valueDateOf(transfer.transferredAt) === valueDateOf(candidate.transferredAt) &&
+        intervalEnd(snapshots, transfer.transferredAt) ===
+          intervalEnd(snapshots, candidate.transferredAt),
     );
     if (recorded === undefined) {
       return true;
@@ -187,7 +204,7 @@ export function unrecordedTransfers(
   const byAccount = linesByAccount(statements);
   const lineAt = (line: AccountLine): number | null =>
     placedAt(snapshots, byAccount.get(line.accountId) ?? [], line);
-  return withoutRecorded(statementPairs(statements), transfers).flatMap((pair) => {
+  const found = statementPairs(statements).flatMap((pair) => {
     // 取り消してやり直した振替では、片方の口座の残高が同じ値を行き来して
     // その口座の明細からは決まらない。同じ取引なので、もう片方で決まればよい
     const transferredAt = lineAt(pair.from) ?? lineAt(pair.to);
@@ -202,4 +219,5 @@ export function unrecordedTransfers(
           },
         ];
   });
+  return withoutRecorded(found, transfers, snapshots);
 }

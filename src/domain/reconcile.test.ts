@@ -224,4 +224,37 @@ describe("reconcile", () => {
     expect(log.filter((entry) => entry.kind === "external")).toStrictEqual([]);
     expect(transfersIn(log)).toStrictEqual(["1→3:5000", "2→1:30000"]);
   });
+
+  it("同じ日・同じ額の振替が残高記録をはさんで2回あり片方だけ記録できていても、区間ごとに1回ずつ数える", () => {
+    // 午前と午後にお財布から支払い箱へ1,000円ずつ振り替え、拡張が記録できたのは午後の分だけ
+    const snapshots = [
+      snapshot(december(13, 21, 0), { "1": 30_000, "3": 10_000 }),
+      snapshot(december(14, 12, 0), { "1": 29_000, "3": 11_000 }),
+      snapshot(december(14, 21, 0), { "1": 28_000, "3": 12_000 }),
+    ];
+    const afternoon = {
+      transferredAt: december(14, 15, 0),
+      from: WALLET,
+      to: PAYMENTS,
+      amount: 1000,
+    };
+    const statements = [
+      ...accountLines(WALLET.id, [
+        ["2026-12-14", -1000, 29_000, "振替 03: 支払い箱"],
+        ["2026-12-14", -1000, 28_000, "振替 03: 支払い箱"],
+      ]),
+      ...accountLines(PAYMENTS.id, [
+        ["2026-12-14", 1000, 11_000, "振替 01: お財布"],
+        ["2026-12-14", 1000, 12_000, "振替 01: お財布"],
+      ]),
+    ];
+
+    const result = reconcile({ snapshots, transfers: [afternoon], statements });
+
+    expect(result.transfers).toStrictEqual([
+      { transferredAt: december(14, 12, 0), from: WALLET, to: PAYMENTS, amount: 1000 },
+      afternoon,
+    ]);
+    expect(result.changes.map((change) => change.externalDelta)).toStrictEqual([0, 0, 0, 0]);
+  });
 });
