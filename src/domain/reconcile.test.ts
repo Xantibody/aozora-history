@@ -35,7 +35,7 @@ describe("reconcile", () => {
       snapshot(200, { "1": 420_000, "3": 90_000 }),
     ];
 
-    const result = reconcile(snapshots, []);
+    const result = reconcile({ snapshots, transfers: [] });
 
     expect(result.detected).toStrictEqual([
       { transferredAt: 200, from: WALLET, to: PAYMENTS, amount: 80_000 },
@@ -50,7 +50,7 @@ describe("reconcile", () => {
     ];
     const recorded = transfer(50, 1000);
 
-    const result = reconcile(snapshots, [recorded]);
+    const result = reconcile({ snapshots, transfers: [recorded] });
 
     expect(result.transfers.map((tr) => tr.transferredAt)).toStrictEqual([50, 300]);
   });
@@ -61,7 +61,7 @@ describe("reconcile", () => {
       snapshot(300, { "1": 495_000, "3": 15_000 }),
     ];
 
-    const result = reconcile(snapshots, [transfer(200, 5000)]);
+    const result = reconcile({ snapshots, transfers: [transfer(200, 5000)] });
 
     expect(result.detected).toStrictEqual([]);
     expect(result.changes.map((ch) => ch.externalDelta)).toStrictEqual([0, 0]);
@@ -71,7 +71,7 @@ describe("reconcile", () => {
     // 給与の入金。相手になる口座がないので振替にはできない
     const snapshots = [snapshot(100, { "1": 500_000 }), snapshot(200, { "1": 800_000 })];
 
-    const result = reconcile(snapshots, []);
+    const result = reconcile({ snapshots, transfers: [] });
 
     expect(result.detected).toStrictEqual([]);
     expect(result.changes.map((ch) => ch.externalDelta)).toStrictEqual([300_000]);
@@ -84,7 +84,7 @@ describe("reconcile", () => {
       snapshot(200, { "1": 5000, "2": 5000, "3": 15_000 }),
     ];
 
-    const result = reconcile(snapshots, []);
+    const result = reconcile({ snapshots, transfers: [] });
 
     expect(result.detected).toStrictEqual([]);
     expect(result.changes).toHaveLength(3);
@@ -98,7 +98,7 @@ describe("reconcile", () => {
     ];
     const setting = { id: "9001", from: SAVINGS, to: PAYMENTS, amount: 5000 };
 
-    const result = reconcile(snapshots, [], [setting]);
+    const result = reconcile({ snapshots, transfers: [], autoTransfers: [setting] });
 
     expect(result.detected).toStrictEqual([
       { transferredAt: 200, from: SAVINGS, to: PAYMENTS, amount: 5000 },
@@ -116,7 +116,7 @@ describe("reconcile", () => {
       { id: "9002", from: WALLET, to: PAYMENTS, amount: 5000 },
     ];
 
-    const result = reconcile(snapshots, [], settings);
+    const result = reconcile({ snapshots, transfers: [], autoTransfers: settings });
 
     expect(result.detected).toStrictEqual([]);
   });
@@ -128,7 +128,7 @@ describe("reconcile", () => {
       snapshot(300, { "1": 5000, "3": 15_000 }),
     ];
 
-    const result = reconcile(snapshots, []);
+    const result = reconcile({ snapshots, transfers: [] });
 
     expect(result.detected).toStrictEqual([]);
     expect(result.changes.map((ch) => ch.externalDelta)).toStrictEqual([-5000, 5000]);
@@ -140,7 +140,7 @@ describe("reconcile", () => {
       snapshot(200, { "1": 15_000, "3": 15_000 }),
     ];
 
-    const result = reconcile(snapshots, []);
+    const result = reconcile({ snapshots, transfers: [] });
 
     expect(result.detected).toStrictEqual([]);
     expect(result.changes).toHaveLength(2);

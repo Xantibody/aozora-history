@@ -84,7 +84,11 @@ describe("dummyData", () => {
 
     it("記録に残らない定額自動振替を、差額から拾い直せる形にしてある", () => {
       const [setting] = data.autoTransfers;
-      const { detected } = reconcile(snapshots, data.ledger.transfers, data.autoTransfers);
+      const { detected } = reconcile({
+        snapshots,
+        transfers: data.ledger.transfers,
+        autoTransfers: data.autoTransfers,
+      });
 
       expect(detected.map((tr) => `${tr.from.id}→${tr.to.id}:${tr.amount}`)).toContain(
         `${setting.from.id}→${setting.to.id}:${setting.amount}`,

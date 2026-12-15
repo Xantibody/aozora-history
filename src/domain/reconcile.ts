@@ -138,19 +138,30 @@ export function isDetected(reconciled: Reconciled, transfer: TransferRecord): bo
 }
 
 /**
+ * 照合に使う記録。ダッシュボードが持つ記録一式をそのまま渡せる形にしてある
+ * (種類が増えても呼び出し側で並べ替えずに済むように)
+ */
+export interface ReconcileInput {
+  snapshots: BalanceSnapshot[];
+  transfers: TransferRecord[];
+  /** 定額自動振替の設定。打ち消し合う増減の組を絞り切れないときの決め手 */
+  autoTransfers?: AutoTransferSetting[];
+}
+
+/**
  * 残高の増減を「記録済みの振替」「差額から拾い直した振替」「外部入出金」に分ける。
  * 拾い直した振替は台帳には保存せず、読み出すたびにスナップショットから導出する
  * (銀行側の記録ではないので、記録が増えれば解釈も変わってよい)
  */
-export function reconcile(
-  snapshots: BalanceSnapshot[],
-  transfers: TransferRecord[],
-  settings: AutoTransferSetting[] = [],
-): Reconciled {
+export function reconcile({
+  snapshots,
+  transfers,
+  autoTransfers = [],
+}: ReconcileInput): Reconciled {
   const detected: TransferRecord[] = [];
   const changes: BalanceChange[] = [];
   for (const interval of groupByInterval(detectBalanceChanges(snapshots, transfers))) {
-    const paired = pairOffsetting(interval, settings);
+    const paired = pairOffsetting(interval, autoTransfers);
     detected.push(...paired.transfers);
     changes.push(...paired.rest);
   }

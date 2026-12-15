@@ -84,7 +84,7 @@ class DashboardView {
     this.ctx = {
       root,
       data,
-      ledger: reconcile(data.snapshots, data.transfers, data.autoTransfers),
+      ledger: reconcile(data),
       // 実際の割り当ては描画のたびに作り直す
       colorOf: (): AccountColor => accountColorAt(0),
       handlers: options.handlers,
@@ -100,11 +100,7 @@ class DashboardView {
   public draw(): void {
     const restoreFocus = captureFocus(this.ctx.root);
     // dataは同期や銀行APIの取得で描画の合間に差し替わるため、毎回照合し直す
-    this.ctx.ledger = reconcile(
-      this.ctx.data.snapshots,
-      this.ctx.data.transfers,
-      this.ctx.data.autoTransfers,
-    );
+    this.ctx.ledger = reconcile(this.ctx.data);
     this.ctx.colorOf = colorResolver(this.ctx.data.snapshots, this.ctx.ledger.transfers);
     drawView(this.ctx);
     restoreFocus?.();
