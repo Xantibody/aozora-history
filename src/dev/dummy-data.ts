@@ -206,8 +206,8 @@ interface Transfer {
 function transfer(world: World, plan: Transfer): void {
   const { at, from, to, amount } = plan;
   // つかいわけ口座間の移動は合計を変えないので、代表口座の明細には載らない
-  moveAccount(world, { at, accountId: from.id, amount: -amount, remark: `ﾌﾘｶｴ ${to.name}` });
-  moveAccount(world, { at, accountId: to.id, amount, remark: `ﾌﾘｶｴ ${from.name}` });
+  moveAccount(world, { at, accountId: from.id, amount: -amount, remark: `振替 ${to.name}` });
+  moveAccount(world, { at, accountId: to.id, amount, remark: `振替 ${from.name}` });
   if (!plan.recorded) {
     return;
   }

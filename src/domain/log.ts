@@ -1,9 +1,9 @@
 import type { BalanceChange, BalanceSnapshot, TransferRecord } from "./ledger.ts";
+import { primaryStatements, valueDateOf } from "./statement.ts";
 import type { StatementEntry } from "./statement.ts";
 import type { TranMapping } from "./tran-mapping.ts";
 import { detectBalanceChanges } from "./ledger.ts";
 import { mappedAccount } from "./tran-mapping.ts";
-import { primaryStatements } from "./statement.ts";
 
 /** その明細を、どのつかいわけ口座の動きとして読むか */
 interface StatementScope {
@@ -250,17 +250,6 @@ function statementEntry(statements: StatementEntry[], placed: PlacedStatement): 
   const balance =
     account === undefined ? undefined : balanceFrom(statements, account.accountId, statement);
   return { kind: "statement", at, statement, account, balance };
-}
-
-/** 起算日の月・日の桁数 */
-const DATE_PART_WIDTH = 2;
-
-const pad = (value: number): string => String(value).padStart(DATE_PART_WIDTH, "0");
-
-/** 端末の時刻での起算日 (yyyy-MM-dd)。振替の記録時刻を明細の日付に揃える */
-function valueDateOf(ms: number): string {
-  const date = new Date(ms);
-  return [String(date.getFullYear()), pad(date.getMonth() + 1), pad(date.getDate())].join("-");
 }
 
 function transferEntry(statements: StatementEntry[], transfer: TransferRecord): LogEntry {

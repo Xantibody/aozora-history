@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { dummyData, toScenario } from "./dummy-data.ts";
 import { latestSnapshot } from "../domain/ledger.ts";
 import { reconcile } from "../domain/reconcile.ts";
+import { unrecordedTransfers } from "../domain/statement-transfer.ts";
 
 // 生成は now を基準にした相対日付。実行時刻に依らないよう固定して比べる
 const NOW = Date.UTC(2026, 6, 27, 3, 0);
@@ -53,7 +54,7 @@ describe("dummyData", () => {
 
     it("振替は代表口座の明細に載らない", () => {
       const transfers = primaryStatements(data.ledger.statements).filter((line) =>
-        line.remark.startsWith("ﾌﾘｶｴ"),
+        line.remark.startsWith("振替 "),
       );
 
       expect(transfers).toStrictEqual([]);
@@ -84,9 +85,24 @@ describe("dummyData", () => {
 
     it("記録に残らない定額自動振替を、差額から拾い直せる形にしてある", () => {
       const [setting] = data.autoTransfers;
-      const { detected } = reconcile(snapshots, data.ledger.transfers, data.autoTransfers);
+      const { detected } = reconcile({
+        snapshots,
+        transfers: data.ledger.transfers,
+        autoTransfers: data.autoTransfers,
+      });
 
       expect(detected.map((tr) => `${tr.from.id}→${tr.to.id}:${tr.amount}`)).toContain(
+        `${setting.from.id}→${setting.to.id}:${setting.amount}`,
+      );
+    });
+
+    it("記録に残らない振替は、口座別明細から銀行と同じ摘要で拾い直せる", () => {
+      // 銀行は口座別明細の振替を「振替 <相手の口座名>」と載せる。摘要の形が違うと
+      // 明細から振替を拾い直す処理がプレビューでは一度も動かない
+      const [setting] = data.autoTransfers;
+      const found = unrecordedTransfers(snapshots, data.ledger.transfers, data.ledger.statements);
+
+      expect(found.map((tr) => `${tr.from.id}→${tr.to.id}:${tr.amount}`)).toContain(
         `${setting.from.id}→${setting.to.id}:${setting.amount}`,
       );
     });

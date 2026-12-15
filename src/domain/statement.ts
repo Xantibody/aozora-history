@@ -20,6 +20,17 @@ export interface StatementEntry {
   accountId?: string;
 }
 
+/** 起算日の月・日の桁数 */
+const DATE_PART_WIDTH = 2;
+
+const pad = (value: number): string => String(value).padStart(DATE_PART_WIDTH, "0");
+
+/** 端末の時刻での起算日 (yyyy-MM-dd)。振替の記録時刻を明細の日付に揃える */
+export function valueDateOf(ms: number): string {
+  const date = new Date(ms);
+  return [String(date.getFullYear()), pad(date.getMonth() + 1), pad(date.getDate())].join("-");
+}
+
 /** 口座別明細のキーに付ける接頭辞。代表口座の明細のキーは変えない(既存のコメントの紐付けを保つ) */
 function scopeOf(statement: StatementEntry): string {
   return statement.accountId === undefined ? "" : `sp:${statement.accountId}:`;

@@ -2,7 +2,9 @@ import type { BalanceChange, BalanceSnapshot, TransferRecord } from "./ledger.ts
 import { detectBalanceChanges, transferKey } from "./ledger.ts";
 import type { AccountRef } from "./parser.ts";
 import type { AutoTransferSetting } from "./auto-transfer.ts";
+import type { StatementEntry } from "./statement.ts";
 import { matchesAutoTransfer } from "./auto-transfer.ts";
+import { unrecordedTransfers } from "./statement-transfer.ts";
 
 /**
  * つかいわけ口座の残高は、この拡張が検知していない理由でも動く。
@@ -123,34 +125,53 @@ function pairOffsetting(
 }
 
 export interface Reconciled {
-  /** 記録済みの振替と、差額から拾い直した振替を合わせたもの。集計はこれを使う */
+  /** 記録済みの振替と、拾い直した振替を合わせたもの。集計はこれを使う */
   transfers: TransferRecord[];
-  /** 差額から拾い直した分だけ。記録ではないため削除できず、表示で区別する */
+  /** 口座別明細や残高の差額から拾い直した分だけ。記録ではないため削除できず、表示で区別する */
   detected: TransferRecord[];
   /** 拾い直しても説明できない増減。給与などの外部入金・自動引落などの外部出金 */
   changes: BalanceChange[];
 }
 
-/** 記録ではなく残高の差額から拾い直した振替か。削除ボタンを出すかの判定に使う */
+/** 記録ではなく口座別明細や残高の差額から拾い直した振替か。削除ボタンを出すかの判定に使う */
 export function isDetected(reconciled: Reconciled, transfer: TransferRecord): boolean {
   const key = transferKey(transfer);
   return reconciled.detected.some((detected) => transferKey(detected) === key);
 }
 
 /**
- * 残高の増減を「記録済みの振替」「差額から拾い直した振替」「外部入出金」に分ける。
- * 拾い直した振替は台帳には保存せず、読み出すたびにスナップショットから導出する
+ * 照合に使う記録。ダッシュボードが持つ記録一式をそのまま渡せる形にしてある
+ * (種類が増えても呼び出し側で並べ替えずに済むように)
+ */
+export interface ReconcileInput {
+  snapshots: BalanceSnapshot[];
+  transfers: TransferRecord[];
+  /** 定額自動振替の設定。打ち消し合う増減の組を絞り切れないときの決め手 */
+  autoTransfers?: AutoTransferSetting[];
+  /** 取り込んだ入出金明細。口座別明細に載った振替を拾い直すのに使う */
+  statements?: StatementEntry[];
+}
+
+/**
+ * 残高の増減を「記録済みの振替」「拾い直した振替」「外部入出金」に分ける。
+ *
+ * 拾い直しは2段で行う。口座別明細に載っている振替を先に数え、それでも残った
+ * 差額のうち打ち消し合うものを組み直す。差額は同じ区間の外部入出金と混ざると
+ * 振替の分を切り出せないため、日付も口座も持つ明細を先に使う。
+ * 拾い直した振替は台帳には保存せず、読み出すたびに導出する
  * (銀行側の記録ではないので、記録が増えれば解釈も変わってよい)
  */
-export function reconcile(
-  snapshots: BalanceSnapshot[],
-  transfers: TransferRecord[],
-  settings: AutoTransferSetting[] = [],
-): Reconciled {
-  const detected: TransferRecord[] = [];
+export function reconcile({
+  snapshots,
+  transfers,
+  autoTransfers = [],
+  statements = [],
+}: ReconcileInput): Reconciled {
+  const detected = unrecordedTransfers(snapshots, transfers, statements);
+  const known = [...transfers, ...detected];
   const changes: BalanceChange[] = [];
-  for (const interval of groupByInterval(detectBalanceChanges(snapshots, transfers))) {
-    const paired = pairOffsetting(interval, settings);
+  for (const interval of groupByInterval(detectBalanceChanges(snapshots, known))) {
+    const paired = pairOffsetting(interval, autoTransfers);
     detected.push(...paired.transfers);
     changes.push(...paired.rest);
   }
