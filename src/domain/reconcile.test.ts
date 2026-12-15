@@ -1,5 +1,8 @@
 import type { BalanceSnapshot, TransferRecord } from "./ledger.ts";
 import { describe, expect, it } from "vitest";
+import type { LogEntry } from "./log.ts";
+import type { StatementEntry } from "./statement.ts";
+import { logEntries } from "./log.ts";
 import { reconcile } from "./reconcile.ts";
 
 const WALLET = { id: "1", name: "01: お財布" };
@@ -25,6 +28,42 @@ function snapshot(takenAt: number, balances: Record<string, number>): BalanceSna
 
 function transfer(transferredAt: number, amount: number): TransferRecord {
   return { transferredAt, from: WALLET, to: PAYMENTS, amount };
+}
+
+const december = (day: number, hour: number, minute: number): number =>
+  new Date(2026, 11, day, hour, minute).getTime();
+
+/** 前日以前の明細をその日の終わりに置く。ダッシュボードが渡しているものと同じ役 */
+function endOfDay(valueDate: string): number {
+  const [year, month, day] = valueDate.split("-").map(Number);
+  return new Date(year, month - 1, day + 1).getTime() - 1;
+}
+
+/** 起算日・金額・取引後の残高・摘要 */
+type Row = [valueDate: string, amount: number, balance: number, remark: string];
+
+/** 代表口座の明細。明細番号は並べた順に振る */
+function primaryLines(rows: Row[]): StatementEntry[] {
+  return rows.map(([valueDate, amount, balance, remark], index) => ({
+    entryNumber: String(index + 1),
+    valueDate,
+    amount,
+    balance,
+    remark,
+  }));
+}
+
+function accountLines(accountId: string, rows: Row[]): StatementEntry[] {
+  return primaryLines(rows).map((line) => Object.assign(line, { accountId }));
+}
+
+type TransferLine = Extract<LogEntry, { kind: "transfer" }>;
+
+/** ログに並んだ振替を「出金口座→入金口座:金額」で */
+function transfersIn(log: LogEntry[]): string[] {
+  return log
+    .filter((entry): entry is TransferLine => entry.kind === "transfer")
+    .map(({ transfer: tr }) => `${tr.from.id}→${tr.to.id}:${tr.amount}`);
 }
 
 describe("reconcile", () => {
@@ -144,5 +183,45 @@ describe("reconcile", () => {
 
     expect(result.detected).toStrictEqual([]);
     expect(result.changes).toHaveLength(2);
+  });
+
+  it("振替ページを通らなかった振替を口座別明細から拾い直し、外部への出金を二重に出さない", () => {
+    // 12/13 にATMと振込で30,000円出し、12/15 にスマホアプリから支払い箱へ5,000円振り替えた。
+    // 拡張が記録できたのは積立からの30,000円の振替だけ
+    const snapshots = [
+      snapshot(december(12, 18, 0), { "1": 50_000, "2": 100_000, "3": 200_000 }),
+      snapshot(december(15, 14, 0), { "1": 45_000, "2": 70_000, "3": 205_000 }),
+    ];
+    const recorded = {
+      transferredAt: december(13, 12, 0),
+      from: SAVINGS,
+      to: WALLET,
+      amount: 30_000,
+    };
+    const statements = [
+      ...accountLines(WALLET.id, [
+        ["2026-12-13", -20_000, 30_000, "ATM"],
+        ["2026-12-13", 30_000, 60_000, "振替 02: 積立"],
+        ["2026-12-13", -10_000, 50_000, "振込 サンプル"],
+        ["2026-12-15", -5000, 45_000, "振替 03: 支払い箱"],
+      ]),
+      ...accountLines(SAVINGS.id, [["2026-12-13", -30_000, 70_000, "振替 01: お財布"]]),
+      ...accountLines(PAYMENTS.id, [["2026-12-15", 5000, 205_000, "振替 01: お財布"]]),
+      ...primaryLines([
+        ["2026-12-13", -20_000, 330_000, "ATM"],
+        ["2026-12-13", -10_000, 320_000, "振込 サンプル"],
+      ]),
+    ];
+
+    const ledger = reconcile({ snapshots, transfers: [recorded], statements });
+    const log = logEntries({
+      snapshots,
+      transfers: ledger.transfers,
+      statements,
+      placeAt: endOfDay,
+    });
+
+    expect(log.filter((entry) => entry.kind === "external")).toStrictEqual([]);
+    expect(transfersIn(log)).toStrictEqual(["1→3:5000", "2→1:30000"]);
   });
 });
