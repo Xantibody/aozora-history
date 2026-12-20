@@ -6,7 +6,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { dummyData, toScenario } from "./dummy-data.ts";
 import { latestSnapshot } from "../domain/ledger.ts";
-import { reconcile } from "../domain/reconcile.ts";
+import { readLedger } from "../domain/ledger-reading.ts";
 import { unrecordedTransfers } from "../domain/statement-transfer.ts";
 
 // 生成は now を基準にした相対日付。実行時刻に依らないよう固定して比べる
@@ -85,11 +85,10 @@ describe("dummyData", () => {
 
     it("記録に残らない定額自動振替を、差額から拾い直せる形にしてある", () => {
       const [setting] = data.autoTransfers;
-      const { detected } = reconcile({
-        snapshots,
-        transfers: data.ledger.transfers,
-        autoTransfers: data.autoTransfers,
-      });
+      const { detected } = readLedger(
+        { snapshots, transfers: data.ledger.transfers, autoTransfers: data.autoTransfers },
+        NOW,
+      );
 
       expect(detected.map((tr) => `${tr.from.id}→${tr.to.id}:${tr.amount}`)).toContain(
         `${setting.from.id}→${setting.to.id}:${setting.amount}`,

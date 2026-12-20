@@ -23,7 +23,7 @@ interface StatementPair {
   to: AccountLine;
 }
 
-function isTransferLine(line: StatementEntry): line is AccountLine {
+export function isTransferLine(line: StatementEntry): line is AccountLine {
   return line.accountId !== undefined && line.remark.startsWith(TRANSFER_REMARK);
 }
 

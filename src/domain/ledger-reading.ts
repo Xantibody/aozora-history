@@ -1,11 +1,15 @@
-import type { BalanceChange, TransferRecord } from "./ledger.ts";
+import type { BalanceChange, BalanceSnapshot, TransferRecord } from "./ledger.ts";
+import type { AutoTransferSetting } from "./auto-transfer.ts";
+import type { ExternalReading } from "./external.ts";
 import type { LogEntry } from "./log.ts";
-import type { ReconcileInput } from "./reconcile.ts";
+import type { StatementEntry } from "./statement.ts";
 import type { TranMapping } from "./tran-mapping.ts";
 import { detectBalanceChanges } from "./ledger.ts";
 import { logEntries } from "./log.ts";
-import { reconcile } from "./reconcile.ts";
+import { pairedTransfers } from "./reconcile.ts";
+import { readExternals } from "./external.ts";
 import { statementAt } from "./statement.ts";
+import { unrecordedTransfers } from "./statement-transfer.ts";
 
 /**
  * 保存した記録から、画面が読むお金の動きを1回で組み立てる。
@@ -15,7 +19,17 @@ import { statementAt } from "./statement.ts";
  * 画面はここが返したものを数えて並べるだけにする
  */
 
-export interface LedgerRecords extends ReconcileInput {
+/**
+ * 読み取りに使う記録。ダッシュボードが持つ記録一式をそのまま渡せる形にしてある
+ * (種類が増えても呼び出し側で並べ替えずに済むように)
+ */
+export interface LedgerRecords {
+  snapshots: BalanceSnapshot[];
+  transfers: TransferRecord[];
+  /** 定額自動振替の設定。打ち消し合う増減の組を絞り切れないときの決め手 */
+  autoTransfers?: AutoTransferSetting[];
+  /** 取り込んだ入出金明細。振替の拾い直しと、外部入出金の読み取りに使う */
+  statements?: StatementEntry[];
   /** つかいわけ口座の入出金の設定。取り込めていなければ無い */
   tranMapping?: TranMapping | null;
 }
@@ -35,16 +49,55 @@ export interface LedgerReading {
 }
 
 /** now は当日の明細を置く時刻。置き方の理由は statementAt にある */
-export function readLedger(records: LedgerRecords, now: number): LedgerReading {
-  const { transfers, detected } = reconcile(records);
-  const changes = detectBalanceChanges(records.snapshots, transfers);
-  const log = logEntries({
+function externalsOf(
+  records: LedgerRecords,
+  now: number,
+  changes: BalanceChange[],
+): ExternalReading {
+  return readExternals({
     snapshots: records.snapshots,
-    transfers,
     changes,
     statements: records.statements ?? [],
     placeAt: (valueDate) => statementAt(valueDate, now),
     tranMapping: records.tranMapping,
   });
+}
+
+/**
+ * 記録済みの振替に、記録に残らなかった振替を拾い直して足す。
+ *
+ * 拾い直しは2段で行う。口座別明細に載っている振替を先に数え、それでも
+ * 残った差額のうち打ち消し合うものを組み直す。差額は同じ区間の外部入出金と
+ * 混ざると振替の分を切り出せないため、日付も口座も持つ明細を先に使う。
+ * 組み直す前に、口座別明細で外部入出金と言い切れる差額は除いておく。同じ区間で
+ * 同じ額が出ていき別の口座に入っても、それぞれの口座別明細に外との出入りとして
+ * 載っていれば振替ではない。言い切れる範囲は readExternals の pinned にある
+ */
+function pickUpTransfers(
+  records: LedgerRecords,
+  now: number,
+): Pick<LedgerReading, "transfers" | "detected"> {
+  const { snapshots, statements = [] } = records;
+  const fromStatements = unrecordedTransfers(snapshots, records.transfers, statements);
+  const known = [...records.transfers, ...fromStatements];
+  const changes = detectBalanceChanges(snapshots, known);
+  const { pinned } = externalsOf(records, now, changes);
+  const paired = pairedTransfers(
+    changes.filter((change) => !pinned.has(change)),
+    records.autoTransfers ?? [],
+  );
+  const transfers = [...known, ...paired].toSorted(
+    (left, right) => left.transferredAt - right.transferredAt,
+  );
+  return { transfers, detected: [...fromStatements, ...paired] };
+}
+
+/** now は当日の明細を置く時刻。置き方の理由は statementAt にある */
+export function readLedger(records: LedgerRecords, now: number): LedgerReading {
+  const { snapshots, statements = [] } = records;
+  const { transfers, detected } = pickUpTransfers(records, now);
+  const changes = detectBalanceChanges(snapshots, transfers);
+  const externals = externalsOf(records, now, changes);
+  const log = logEntries({ snapshots, transfers, statements, externals });
   return { transfers, detected, changes, log };
 }
