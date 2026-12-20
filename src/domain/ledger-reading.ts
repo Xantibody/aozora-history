@@ -48,39 +48,57 @@ export interface LedgerReading {
   log: LogEntry[];
 }
 
+/** now は当日の明細を置く時刻。置き方の理由は statementAt にある */
+function externalsOf(
+  records: LedgerRecords,
+  now: number,
+  changes: BalanceChange[],
+): ExternalReading {
+  return readExternals({
+    snapshots: records.snapshots,
+    changes,
+    statements: records.statements ?? [],
+    placeAt: (valueDate) => statementAt(valueDate, now),
+    tranMapping: records.tranMapping,
+  });
+}
+
 /**
- * now は当日の明細を置く時刻。置き方の理由は statementAt にある。
+ * 記録済みの振替に、記録に残らなかった振替を拾い直して足す。
  *
- * 振替の拾い直しは2段で行う。口座別明細に載っている振替を先に数え、それでも
+ * 拾い直しは2段で行う。口座別明細に載っている振替を先に数え、それでも
  * 残った差額のうち打ち消し合うものを組み直す。差額は同じ区間の外部入出金と
  * 混ざると振替の分を切り出せないため、日付も口座も持つ明細を先に使う。
- * 組み直す前に、明細で外部入出金と分かる差額は除いておく。同じ区間で同じ額が
- * 出ていき別の口座に入っても、代表口座の明細か口座別明細に外との出入りとして
- * 載っていれば振替ではない
+ * 組み直す前に、明細で外部入出金と口座まで決まる差額は除いておく。同じ区間で
+ * 同じ額が出ていき別の口座に入っても、明細に外との出入りとして載っていれば
+ * 振替ではない。口座まで決まらない明細では除かない(定額自動振替の設定で
+ * 組める振替の相手を、明細の当て推量で消さないように)
  */
-export function readLedger(records: LedgerRecords, now: number): LedgerReading {
+function pickUpTransfers(
+  records: LedgerRecords,
+  now: number,
+): Pick<LedgerReading, "transfers" | "detected"> {
   const { snapshots, statements = [] } = records;
-  const externalsOf = (changes: BalanceChange[]): ExternalReading =>
-    readExternals({
-      snapshots,
-      changes,
-      statements,
-      placeAt: (valueDate) => statementAt(valueDate, now),
-      tranMapping: records.tranMapping,
-    });
   const fromStatements = unrecordedTransfers(snapshots, records.transfers, statements);
   const known = [...records.transfers, ...fromStatements];
-  const leftover = externalsOf(detectBalanceChanges(snapshots, known)).changes.filter(
-    ({ breakdown }) => breakdown.length === 0,
-  );
+  const changes = detectBalanceChanges(snapshots, known);
+  const { pinned } = externalsOf(records, now, changes);
   const paired = pairedTransfers(
-    leftover.map(({ change }) => change),
+    changes.filter((change) => !pinned.has(change)),
     records.autoTransfers ?? [],
   );
   const transfers = [...known, ...paired].toSorted(
     (left, right) => left.transferredAt - right.transferredAt,
   );
+  return { transfers, detected: [...fromStatements, ...paired] };
+}
+
+/** now は当日の明細を置く時刻。置き方の理由は statementAt にある */
+export function readLedger(records: LedgerRecords, now: number): LedgerReading {
+  const { snapshots, statements = [] } = records;
+  const { transfers, detected } = pickUpTransfers(records, now);
   const changes = detectBalanceChanges(snapshots, transfers);
-  const log = logEntries({ snapshots, transfers, statements, externals: externalsOf(changes) });
-  return { transfers, detected: [...fromStatements, ...paired], changes, log };
+  const externals = externalsOf(records, now, changes);
+  const log = logEntries({ snapshots, transfers, statements, externals });
+  return { transfers, detected, changes, log };
 }

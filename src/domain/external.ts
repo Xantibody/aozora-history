@@ -40,14 +40,17 @@ interface ExternalChange {
   change: BalanceChange;
   /** 口座別明細から分かった相手(引落先など)の摘要。分からなければ無い */
   counterparty: string | undefined;
-  /** 口座別明細のうち、この変動の内訳と分かった外との出入り。分からなければ空 */
-  breakdown: StatementEntry[];
 }
 
 export interface ExternalReading {
   /** 代表口座の明細。どのつかいわけ口座の動きか、どの残高変動を説明したかを書き込んである */
   statements: PlacedStatement[];
   changes: ExternalChange[];
+  /**
+   * 明細から、口座の外との出入りと口座まで決まった変動。代表口座の明細で口座まで
+   * 決まったものと、口座別明細の外との出入りの合計がちょうど合うもの
+   */
+  pinned: Set<BalanceChange>;
 }
 
 /** 口座IDから口座名を引く。名前は変えられるので、新しいスナップショットのものを採る */
@@ -158,18 +161,13 @@ export function readExternals(input: ExternalInput): ExternalReading {
   const changes = input.changes.filter((change) => change.externalDelta !== 0);
   const placed = placeStatements(input);
   const linesOf = accountLinesOf(input.snapshots, input.statements);
-  const folded = foldExplained(changes, placed);
+  const { folded, pinned } = foldExplained(changes, placed);
+  const brokenDown = changes.filter((change) => breakdownIn(linesOf(change), change).length > 0);
   return {
     statements: placed,
     changes: changes
       .filter((change) => !folded.has(change))
-      .map((change) => {
-        const lines = linesOf(change);
-        return {
-          change,
-          counterparty: counterpartyIn(lines, change),
-          breakdown: breakdownIn(lines, change),
-        };
-      }),
+      .map((change) => ({ change, counterparty: counterpartyIn(linesOf(change), change) })),
+    pinned: new Set([...pinned, ...brokenDown]),
   };
 }
