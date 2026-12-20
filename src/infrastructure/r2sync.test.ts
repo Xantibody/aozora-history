@@ -275,6 +275,22 @@ describe("syncWithR2", () => {
     );
   });
 
+  it("同期に失敗したら、画面に出せるよう失敗の時刻と内容を残す", async () => {
+    const store = new HistoryStore(fakeStorage(), () => 777);
+    const { fetchFn } = fakeFetch([
+      { status: 403, body: "<Error><Code>AccessDenied</Code></Error>" },
+    ]);
+
+    await expect(syncWithR2(store, client(fetchFn))).rejects.toThrow("AccessDenied");
+    await expect(store.syncStatus.loadSyncFailure()).resolves.toStrictEqual({
+      at: 777,
+      message: [
+        "R2からの取得に失敗しました: HTTP 403 AccessDenied",
+        "APIトークンに、このバケットの「オブジェクトの読み取りと書き込み」権限があるか確認してください",
+      ].join("\n"),
+    });
+  });
+
   it("同期が完了したら最終同期時刻を記録する", async () => {
     const store = new HistoryStore(fakeStorage(), () => 777);
     const { fetchFn } = fakeFetch([{ status: 404 }, { status: 200 }]);
@@ -370,6 +386,17 @@ describe("pushToR2", () => {
     await pushToR2(store, client(fetchFn));
     return store;
   }
+
+  it("自動同期で失敗しても、画面に出せるよう失敗を残す", async () => {
+    const store = await syncedStore();
+    await store.recordTransfer(localTransfer);
+    const { fetchFn } = fakeFetch([{ status: 500 }]);
+
+    await expect(pushToR2(store, client(fetchFn))).rejects.toThrow("HTTP 500");
+    await expect(store.syncStatus.loadSyncFailure()).resolves.toMatchObject({
+      message: "R2への保存に失敗しました: HTTP 500\nR2側の障害です。少し待ってから同期してください",
+    });
+  });
 
   it("前回同期した版を知らなければ、読んでマージしてから書く", async () => {
     const store = new HistoryStore(fakeStorage());

@@ -95,9 +95,22 @@ async function syncAttempt(
   return sides.merged;
 }
 
+/**
+ * 失敗を残す。backgroundの自動同期とダッシュボードを開いたときの同期は呼び出し元に
+ * 画面がなく、残さなければ失敗に誰も気づけない
+ */
+async function keepFailure(store: HistoryStore, error: unknown): Promise<void> {
+  await store.syncStatus.markSyncFailed(error instanceof Error ? error.message : String(error));
+}
+
 /** ローカルとR2をマージし、両方へ書き戻す */
-export function syncWithR2(store: HistoryStore, client: R2Client): Promise<LedgerData> {
-  return syncAttempt(store, client, []);
+export async function syncWithR2(store: HistoryStore, client: R2Client): Promise<LedgerData> {
+  try {
+    return await syncAttempt(store, client, []);
+  } catch (error) {
+    await keepFailure(store, error);
+    throw error;
+  }
 }
 
 /** 覚えた版を条件にローカルを書く。その版の後に他端末が書いていたらnull */
@@ -126,8 +139,13 @@ async function pushOverVersion(
 // AIDEV-NOTE: ローカルは和集合のマージと削除のtombstoneでしか変わらず、同期した内容を
 // 失わない。これが崩れる書き換え(マージせずに台帳を差し替える等)を足すと、R2の記録を消す
 export async function pushToR2(store: HistoryStore, client: R2Client): Promise<LedgerData> {
-  const version = await store.syncStatus.loadSyncedVersion();
-  const pushed =
-    version?.target === client.target ? await pushOverVersion(store, client, version) : null;
-  return pushed ?? syncWithR2(store, client);
+  try {
+    const version = await store.syncStatus.loadSyncedVersion();
+    const pushed =
+      version?.target === client.target ? await pushOverVersion(store, client, version) : null;
+    return pushed ?? (await syncAttempt(store, client, []));
+  } catch (error) {
+    await keepFailure(store, error);
+    throw error;
+  }
 }
