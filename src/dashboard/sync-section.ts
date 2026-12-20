@@ -9,12 +9,13 @@ import {
   LINK,
   MUTED,
   SUCCESS,
+  WARNING,
   el,
   section,
 } from "./dom.ts";
-import { DEFAULT_OBJECT_KEY, parseSyncConfigJson } from "../infrastructure/r2sync.ts";
+import { DEFAULT_OBJECT_KEY, parseSyncConfigJson } from "../infrastructure/r2client.ts";
 import type { RenderContext } from "./context.ts";
-import type { SyncConfig } from "../infrastructure/r2sync.ts";
+import type { SyncConfig } from "../infrastructure/r2client.ts";
 import { formatShortDateTime } from "./format.ts";
 import { icon } from "./icons.ts";
 import { latestRecordAt } from "../domain/ledger.ts";
@@ -104,6 +105,7 @@ function readSyncConfig(inputs: SyncInputs): SyncConfig {
 
 function showSyncStatus(ctx: RenderContext, message: string): void {
   ctx.state.syncStatus = message;
+  ctx.state.syncStatusAt = ctx.now();
   ctx.draw();
 }
 
@@ -120,8 +122,7 @@ function syncNowButton(ctx: RenderContext): HTMLElement {
   const syncNow = el("button", `sync-now ${BTN_PRIMARY} flex items-center gap-2`);
   syncNow.append(icon("refresh-cw", STATUS_ICON_SIZE), "今すぐ同期");
   syncNow.addEventListener("click", () => {
-    ctx.state.syncStatus = "同期中…";
-    ctx.draw();
+    showSyncStatus(ctx, "同期中…");
     void runSyncNow(ctx);
   });
   return syncNow;
@@ -245,13 +246,51 @@ function connectionDetails(ctx: RenderContext): HTMLElement {
   return details;
 }
 
+type SyncFailure = NonNullable<RenderContext["data"]["syncFailure"]>;
+
+/**
+ * 同期の失敗。要約の下に、原因を調べるための詳細をそのまま出す。
+ * 詳細は写してそのまま渡せるよう、時刻も機械的な形で添え、押せば全体が選べる
+ */
+function failureBlock(failure: SyncFailure): HTMLElement {
+  const block = el("div", "sync-failure mt-3 flex flex-col gap-1");
+  block.append(
+    el(
+      "p",
+      `sync-failure-summary text-sm ${WARNING}`,
+      `${formatShortDateTime(failure.at)} ${failure.summary}`,
+    ),
+    el(
+      "pre",
+      `sync-failure-detail font-mono text-[11px] break-all whitespace-pre-wrap select-all ${INK_SOFT}`,
+      `${new Date(failure.at).toISOString()} ${failure.detail}`,
+    ),
+  );
+  return block;
+}
+
+/**
+ * 押した操作の結果と、残っている同期の失敗。失敗は消えるまで出し続け、
+ * 結果はその失敗より後のものだけを出す。画面を開いたままでも、あとの自動同期の
+ * 失敗が前の「同期しました」に隠れない
+ */
+function syncMessages(ctx: RenderContext): HTMLElement[] {
+  const failure = ctx.data.syncFailure;
+  const outdated = failure !== null && ctx.state.syncStatusAt <= failure.at;
+  const message = el(
+    "p",
+    `sync-status min-h-[1.2em] whitespace-pre-line ${MUTED}`,
+    outdated ? "" : ctx.state.syncStatus,
+  );
+  return failure === null ? [message] : [message, failureBlock(failure)];
+}
+
 export function syncSection(ctx: RenderContext): HTMLElement {
   const node = section("sync", "同期");
   const head = el("div", "flex flex-wrap items-start justify-between gap-3");
   const state = el("div", "flex flex-col gap-1");
   state.append(syncStatusRow(ctx), recordStateRow(ctx));
   head.append(state, syncNowButton(ctx));
-  node.append(head, connectionDetails(ctx));
-  node.append(el("p", `sync-status min-h-[1.2em] ${MUTED}`, ctx.state.syncStatus));
+  node.append(head, connectionDetails(ctx), ...syncMessages(ctx));
   return node;
 }

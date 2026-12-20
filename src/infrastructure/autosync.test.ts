@@ -3,7 +3,7 @@ import { AutoSync } from "./autosync.ts";
 import { HistoryStore } from "./storage.ts";
 import type { LedgerData } from "../domain/merge.ts";
 import type { StorageArea } from "./storage.ts";
-import type { SyncConfig } from "./r2sync.ts";
+import type { SyncConfig } from "./r2client.ts";
 import type { SyncRunner } from "./autosync.ts";
 
 const config: SyncConfig = {
