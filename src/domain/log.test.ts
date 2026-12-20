@@ -374,6 +374,39 @@ describe("logEntries", () => {
 
       expect(kinds(log)).toStrictEqual(["statement", "statement"]);
     });
+
+    it("同じ口座の候補から選ぶときも、後の区間の合算に要る明細は取らない", () => {
+      // 7/14〜7/16昼は 7/15 の -40,000 と +20,000 で -20,000。7/16昼〜夜は 7/16 の
+      // -20,000 が2件で -40,000。先の区間に 7/16 の1件を当てると、後の区間を説明できなくなる
+      const account = { id: "133331", name: "01: お財布" };
+      const split: BalanceSnapshot[] = [
+        { takenAt: new Date(2026, 6, 14, 21, 0).getTime(), balance: 100_000 },
+        { takenAt: new Date(2026, 6, 16, 12, 0).getTime(), balance: 80_000 },
+        { takenAt: new Date(2026, 6, 16, 21, 0).getTime(), balance: 40_000 },
+      ].map(({ takenAt, balance }) => ({
+        takenAt,
+        updatedAt: null,
+        accounts: [{ ...account, balance }],
+      }));
+      const lines: StatementEntry[] = [
+        { ...atmWithdrawal, valueDate: "2026-07-15", amount: -40_000, balance: 60_000 },
+        { ...atmWithdrawal, valueDate: "2026-07-15", entryNumber: "0002", amount: 20_000 },
+        { ...atmWithdrawal, valueDate: "2026-07-16", balance: 60_000 },
+        { ...atmWithdrawal, valueDate: "2026-07-16", entryNumber: "0002", balance: 40_000 },
+      ];
+      const statements = [
+        ...lines,
+        ...lines.map((line, index) =>
+          scoped({ ...line, entryNumber: String(index + 1) }, account.id),
+        ),
+      ];
+
+      const log = logEntries({ snapshots: split, transfers: [], statements, placeAt: endOfDay });
+
+      // 先の区間は入金と出金が混ざっていて、今は説明が付かない(#72)。後の区間は 7/16 の2件で付く
+      const external = log.filter((entry) => entry.kind === "external");
+      expect(external.map((entry) => entry.change.externalDelta)).toStrictEqual([-20_000]);
+    });
   });
 
   it("残高変動で説明できない明細は残す(取り込みの穴を隠さない)", () => {

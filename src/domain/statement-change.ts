@@ -50,24 +50,18 @@ function freeLines(placed: PlacedStatement[], change: BalanceChange): PlacedStat
   );
 }
 
+function exactLines(placed: PlacedStatement[], change: BalanceChange): PlacedStatement[] {
+  return freeLines(placed, change).filter((line) => line.statement.amount === change.externalDelta);
+}
+
 /**
- * 1件だけで金額がぴたりと合う明細。同額が2件以上あれば、1件に絞れるときだけ選ぶ。
- *
- * - どれも口座別明細からこの口座の動きと分かっているなら、先の1件。同じ口座の
- *   同じ額なので、どれと組んでも並ぶ行は変わらない。選ばないと、明細の行と
- *   残高変動の行の両方が残り、同じ出入りを二重に数える
- * - 入出金の設定がこの口座を指す明細が1件なら、それ
- *
- * 絞れなければどちらとも言えないので選ばない
+ * 1件だけで金額がぴたりと合う明細。同額が2件あれば、入出金の設定がこの口座を
+ * 指す明細が1件に絞れるときだけそれを選び、絞れなければどちらとも言えないので選ばない
  */
 function singleMatch(placed: PlacedStatement[], change: BalanceChange): PlacedStatement[] {
-  const exact = freeLines(placed, change).filter(
-    (line) => line.statement.amount === change.externalDelta,
-  );
-  const [first] = exact;
-  const ownLines = exact.every((line) => line.account?.accountId === change.accountId);
-  if (first !== undefined && (exact.length === 1 || ownLines)) {
-    return [first];
+  const exact = exactLines(placed, change);
+  if (exact.length === 1) {
+    return exact;
   }
   const mapped = exact.filter((line) => line.mapped === change.accountId);
   return mapped.length === 1 ? mapped : [];
@@ -82,6 +76,50 @@ function summedMatch(placed: PlacedStatement[], change: BalanceChange): PlacedSt
   return lines.length > 0 && total === change.externalDelta ? lines : [];
 }
 
+const byValueDate = (left: PlacedStatement, right: PlacedStatement): number =>
+  left.statement.valueDate.localeCompare(right.statement.valueDate);
+
+/**
+ * 金額がぴたりと合う明細が複数あり、どれも口座別明細からこの口座の動きと分かって
+ * いるなら、起算日のいちばん早い1件。同じ口座の同じ額なので、どれを当てても
+ * 並ぶ明細の行は変わらない。当てないと、明細の行と残高変動の行の両方が残り、
+ * 同じ出入りを二重に数える(同じ日の同じ額の出金2件のあいだに残高を記録したときなど)。
+ *
+ * 推測を含むので、ほかの組み方で説明の付かなかった変動にだけ使う。古い区間の変動から
+ * 順に早い明細を当てるので、後の区間でしか使えない明細を先に取ってしまうことはない
+ */
+function ownAccountMatch(placed: PlacedStatement[], change: BalanceChange): PlacedStatement[] {
+  const exact = exactLines(placed, change);
+  const own = exact.every((line) => line.account?.accountId === change.accountId);
+  return own ? exact.toSorted(byValueDate).slice(0, 1) : [];
+}
+
+type Match = (placed: PlacedStatement[], change: BalanceChange) => PlacedStatement[];
+
+/** 突き合わせの途中経過。畳んだ変動と、明細に書き込んだ口座・対応を持つ */
+interface Folding {
+  changes: BalanceChange[];
+  placed: PlacedStatement[];
+  folded: Set<BalanceChange>;
+}
+
+/** まだ畳んでいない変動を match で突き合わせ、説明が付いたら畳む。畳んだ数を返す */
+function foldWith(folding: Folding, match: Match): number {
+  const { changes, placed, folded } = folding;
+  const before = folded.size;
+  for (const change of changes.filter((candidate) => !folded.has(candidate))) {
+    const lines = match(placed, change);
+    for (const line of lines) {
+      line.account ??= { accountId: change.accountId, accountName: change.accountName };
+      line.bound = true;
+    }
+    if (lines.length > 0) {
+      folded.add(change);
+    }
+  }
+  return folded.size - before;
+}
+
 /**
  * 代表口座の明細と、つかいわけ口座の残高変動を突き合わせて、説明が付いた
  * 残高変動を返す。突き合わせた明細には口座を書き込む(引数を書き換える)。
@@ -94,26 +132,22 @@ function summedMatch(placed: PlacedStatement[], change: BalanceChange): PlacedSt
  * 空いて合算された残高変動より情報が多い。代わりに明細が持たない口座を、
  * 突き合わせた相手から補う。
  *
- * 1件で説明が付くものを先に取り、残りを合算で見る。対応が読み切れないものは
- * 畳まない。取り込めていない入出金や、複数口座の動きが同じ区間に重なった場合を、
+ * 1件で説明が付くものを先に取り、残りを合算で見る。それでも残った変動にだけ、
+ * 同じ口座の同じ額の候補から選んで当てる。当てた分で別の変動の合算が合うことも
+ * あるので、当てられなくなるまで繰り返す。対応が読み切れないものは畳まない。
+ * 取り込めていない入出金や、複数口座の動きが同じ区間に重なった場合を、
  * 隠して無かったことにはしない
  */
 export function foldExplained(
   changes: BalanceChange[],
   placed: PlacedStatement[],
 ): Set<BalanceChange> {
-  const folded = new Set<BalanceChange>();
-  for (const match of [singleMatch, summedMatch]) {
-    for (const change of changes.filter((candidate) => !folded.has(candidate))) {
-      const lines = match(placed, change);
-      for (const line of lines) {
-        line.account ??= { accountId: change.accountId, accountName: change.accountName };
-        line.bound = true;
-      }
-      if (lines.length > 0) {
-        folded.add(change);
-      }
-    }
+  const folding: Folding = { changes, placed, folded: new Set() };
+  let chosen = 1;
+  while (chosen > 0) {
+    foldWith(folding, singleMatch);
+    foldWith(folding, summedMatch);
+    chosen = foldWith(folding, ownAccountMatch);
   }
-  return folded;
+  return folding.folded;
 }
