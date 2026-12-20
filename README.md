@@ -141,7 +141,8 @@ PC・モバイルのFirefox間で記録を共有できる。
 
 R2上のオブジェクト(既定のキーは`aozora-history.json`)は素のJSON
 (`{snapshots, transfers, statements, comments, deletions}`)で、
-S3互換のクライアントから同期と同じアクセスキーで取れる。
+S3互換のクライアントをR2のエンドポイント(`https://<アカウントID>.r2.cloudflarestorage.com`)に
+同期と同じアクセスキーでつなげば取れる。
 
 設定画面の「インポート / エクスポート」でできること:
 
