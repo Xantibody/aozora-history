@@ -1,7 +1,7 @@
 import type { AppliedSearch, RenderContext, SearchTier } from "./context.ts";
 import { BADGE, BORDER, INK, INK_SOFT, INK_WEAK, SELECTED, SURFACE, el } from "./dom.ts";
 import { NEAR_TIER, SAME_TIER, SCALE_TIER } from "./context.ts";
-import { SAME_SCALE, commentCandidates, commentText, relativeGap } from "../domain/comments.ts";
+import { SAME_SCALE, commentCandidates, relativeGap } from "../domain/comments.ts";
 import { allLogEntries, entryMatchesSearch } from "./log-filter.ts";
 import {
   appliedSearchLabel,
@@ -15,7 +15,7 @@ import { applySearch, probeOf } from "./search-actions.ts";
 import { formatShortDate, formatSigned, formatYen } from "./format.ts";
 import type { CommentCandidate } from "../domain/comments.ts";
 import type { LogEntry } from "../domain/log.ts";
-import { commentKeyOf } from "./memo-field.ts";
+import { entryMemo } from "./memo-field.ts";
 import { logTitle } from "./log-title.ts";
 
 /** 検索パレットの中身(候補と揺れチップ)。枠と入力は search-palette.ts が持つ */
@@ -132,7 +132,7 @@ function nearnessOf(probe: AppliedSearch, entry: TransactionEntry): HTMLElement[
 
 /** テキストクエリのときは、一致したメモを添える(なぜ出たのかを読める) */
 function memoOf(ctx: RenderContext, entry: TransactionEntry, probe: AppliedSearch): HTMLElement[] {
-  const memo = commentText(ctx.data.comments, commentKeyOf(entry));
+  const memo = entryMemo(ctx.data.comments, entry);
   if (memo === "") {
     return [];
   }

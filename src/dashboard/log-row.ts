@@ -1,6 +1,5 @@
 import { BORDER, INK, INK_DECOR, INK_SOFT, INK_WEAK, SURFACE, el } from "./dom.ts";
 import { attachSwipeDelete, confirmDeleteTransfer, transferDetail } from "./swipe-delete.ts";
-import { commentKeyOf, memoField } from "./memo-field.ts";
 import { formatSigned, formatTime, formatYen } from "./format.ts";
 import type { LogEntry } from "../domain/log.ts";
 import type { MemoField } from "./memo-field.ts";
@@ -10,6 +9,7 @@ import { balanceLine } from "./balance-line.ts";
 import { icon } from "./icons.ts";
 import { isDetected } from "../domain/reconcile.ts";
 import { logTitle } from "./log-title.ts";
+import { memoField } from "./memo-field.ts";
 
 /** 振替の記録。型の参照だけのためにモジュールを増やさない */
 type TransferRecord = Extract<LogEntry, { kind: "transfer" }>["transfer"];
@@ -132,7 +132,7 @@ function attachMemoOpen(row: HTMLElement, memo: MemoField, swipe: SwipeHandle | 
 
 /** 振替・外部入出金・明細の1件。1取引=1カードにして、行の切れ目を面で示す */
 export function transactionRow(ctx: RenderContext, entry: TransactionEntry): HTMLElement {
-  const memo = memoField(ctx, commentKeyOf(entry));
+  const memo = memoField(ctx, entry);
   // スワイプ削除のパネルを覆えるよう、行の中身はカードと同じ面に載せて滑らせる
   const slider = el("div", `swipe-slider relative transition-transform duration-150 ${SURFACE}`);
   slider.append(transactionMain(ctx, entry, memo));

@@ -25,8 +25,8 @@ export interface PlacedStatement {
   statement: StatementEntry;
   at: number;
   account?: StatementScope;
-  /** 残高変動のどれかを説明済みか。口座が先に分かっていても、残高変動との対応は別に持つ */
-  bound: boolean;
+  /** 説明した残高変動。口座が先に分かっていても、残高変動との対応は別に持つ */
+  explains?: BalanceChange;
   /** 入出金の設定のとおりなら受けたはずの口座。決め手にだけ使う */
   mapped: string | null;
 }
@@ -43,7 +43,7 @@ const sameSign = (left: number, right: number): boolean => left > 0 === right > 
 function freeLines(placed: PlacedStatement[], change: BalanceChange): PlacedStatement[] {
   return placed.filter(
     (line) =>
-      !line.bound &&
+      line.explains === undefined &&
       (line.account === undefined || line.account.accountId === change.accountId) &&
       startOfDay(line.at) >= startOfDay(change.fromTakenAt) &&
       startOfDay(line.at) <= change.toTakenAt,
@@ -111,7 +111,7 @@ function foldWith(folding: Folding, match: Match): number {
     const lines = match(placed, change);
     for (const line of lines) {
       line.account ??= { accountId: change.accountId, accountName: change.accountName };
-      line.bound = true;
+      line.explains = change;
     }
     if (lines.length > 0) {
       folded.add(change);

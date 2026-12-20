@@ -34,6 +34,11 @@ export type LogEntry =
       statement: StatementEntry;
       account?: StatementScope;
       balance?: AccountBalance;
+      /**
+       * この明細で説明が付き、行として出さなくなった残高変動。明細を取り込む前に
+       * 残高変動の行へ付けたメモは、この変動のキーに残っている
+       */
+      explains?: BalanceChange;
     }
   | { kind: "snapshot"; at: number; snapshot: BalanceSnapshot; total: number };
 
@@ -119,7 +124,7 @@ function placeStatements(input: LogInput): PlacedStatement[] {
         accountId === null
           ? undefined
           : { accountId, accountName: names.get(accountId) ?? accountId };
-      placed.push({ statement, at, account, bound: false, mapped });
+      placed.push({ statement, at, account, mapped });
     }
   }
   return placed;
@@ -150,10 +155,10 @@ function balanceFrom(
 }
 
 function statementEntry(statements: StatementEntry[], placed: PlacedStatement): LogEntry {
-  const { statement, at, account } = placed;
+  const { statement, at, account, explains } = placed;
   const balance =
     account === undefined ? undefined : balanceFrom(statements, account.accountId, statement);
-  return { kind: "statement", at, statement, account, balance };
+  return { kind: "statement", at, statement, account, balance, explains };
 }
 
 function transferEntry(statements: StatementEntry[], transfer: TransferRecord): LogEntry {

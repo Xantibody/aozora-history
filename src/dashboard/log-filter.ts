@@ -2,9 +2,8 @@ import type { AppliedSearch, RenderContext, UiState } from "./context.ts";
 import { inPeriod, statementAt } from "./period.ts";
 import { matchesSearch, searchAmountOf } from "./search.ts";
 import type { LogEntry } from "../domain/log.ts";
-import { commentKeyOf } from "./memo-field.ts";
-import { commentText } from "../domain/comments.ts";
 import { counterparty } from "./counterparty.ts";
+import { entryMemo } from "./memo-field.ts";
 import { logEntries } from "../domain/log.ts";
 
 /** どの行をログに出すかの判定。並べ方と見た目は log-tab.ts が持つ */
@@ -95,7 +94,7 @@ export function entryMatchesSearch(
   if (entry.kind === "snapshot") {
     return false;
   }
-  const comment = commentText(ctx.data.comments, commentKeyOf(entry));
+  const comment = entryMemo(ctx.data.comments, entry);
   let other = "";
   if (entry.kind === "statement") {
     other = entry.statement.remark;

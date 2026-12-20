@@ -112,6 +112,19 @@ describe("logEntries", () => {
     expect(scopes).toStrictEqual([{ accountId: "133331", accountName: "01: お財布" }]);
   });
 
+  it("説明が付いた明細は、畳んだ残高変動を持つ(その変動に付けたメモを読むため)", () => {
+    const [line] = statementLines(entries([atmWithdrawal]));
+
+    expect(line.explains).toMatchObject({ accountId: "133331", externalDelta: -20_000 });
+  });
+
+  it("説明の付かない明細は、残高変動を持たない", () => {
+    const unexplained = { ...atmWithdrawal, entryNumber: "0002", amount: -777, balance: 99_223 };
+    const lines = statementLines(entries([atmWithdrawal, unexplained]));
+
+    expect(lines.map((line) => line.explains === undefined)).toStrictEqual([false, true]);
+  });
+
   it("間隔が空いて合算された残高変動も、内訳の明細で説明できれば畳む", () => {
     // issueの実例。7/12と7/16のATM出金が1回の残高変動(-35,000)に合算される
     const wide: BalanceSnapshot[] = [

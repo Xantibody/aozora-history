@@ -5,10 +5,9 @@ import { isDetected, reconcile } from "../domain/reconcile.ts";
 import { workspaceSummaries, workspaceTotals } from "../domain/ledger.ts";
 import type { DummyData } from "../dev/dummy-data.ts";
 import type { Reconciled } from "../domain/reconcile.ts";
-import { commentKeyOf } from "./memo-field.ts";
-import { commentText } from "../domain/comments.ts";
 import { counterparty } from "./counterparty.ts";
 import { dummyData } from "../dev/dummy-data.ts";
+import { entryMemo } from "./memo-field.ts";
 import { logEntries } from "../domain/log.ts";
 import { statementAt } from "./period.ts";
 
@@ -77,7 +76,7 @@ function transferLine(reading: Reading, entry: Extract<LogEntry, { kind: "transf
 
 /** ログの1行を、画面に出る中身(種類・口座・金額・相手・残高・メモ)だけのテキストにする */
 function entryLine(reading: Reading, entry: Exclude<LogEntry, { kind: "snapshot" }>): string {
-  const memo = commentText(reading.data.ledger.comments, commentKeyOf(entry));
+  const memo = entryMemo(reading.data.ledger.comments, entry);
   const memoText = memo === "" ? "" : ` メモ「${memo}」`;
   if (entry.kind === "transfer") {
     return `${stamp(entry.at)} ${transferLine(reading, entry)}${memoText}`;

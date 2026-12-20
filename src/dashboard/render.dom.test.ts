@@ -2045,6 +2045,73 @@ describe("代表口座の明細をログに統合する", () => {
 
     expect(onCommentChange).toHaveBeenCalledWith("statement:2026-07-24:0001", "月給");
   });
+
+  describe("残高変動に付けたメモ", () => {
+    // 明細を取り込む前は、ATM出金は残高変動の行として出ており、そこにメモを付けられた。
+    // 取り込んだあとは明細の行にまとめられ、残高変動の行は出なくなる
+    const atm: BalanceSnapshot[] = [
+      {
+        takenAt: Date.UTC(2026, 6, 16, 0, 0),
+        updatedAt: null,
+        accounts: [{ id: "133331", name: "01: お財布", balance: 120_000 }],
+      },
+      {
+        takenAt: Date.UTC(2026, 6, 16, 12, 0),
+        updatedAt: null,
+        accounts: [{ id: "133331", name: "01: お財布", balance: 100_000 }],
+      },
+    ];
+    const withdrawal = {
+      entryNumber: "0001",
+      valueDate: "2026-07-16",
+      amount: -20_000,
+      balance: 100_000,
+      remark: "ATM セブン銀行",
+    };
+    const changeKey = `change:133331:${Date.UTC(2026, 6, 16, 12, 0)}`;
+    const statementKey = "statement:2026-07-16:0001";
+
+    function openWith(comments: DashboardData["comments"]): ReturnType<typeof render> {
+      return render(
+        root,
+        data({ snapshots: atm, transfers: [], statements: [withdrawal], comments }),
+      );
+    }
+
+    function memoRow(): HTMLElement {
+      return root.querySelector<HTMLElement>(".log .log-row")!;
+    }
+
+    it("明細の行にメモが無ければ、まとめた残高変動のメモを出す", () => {
+      openWith({ [changeKey]: { text: "ATMで下ろした", updatedAt: 1 } });
+
+      expect(memoRow().querySelector(".memo")!.textContent).toBe("ATMで下ろした");
+      expect(memoRow().querySelector<HTMLInputElement>("input.comment")!.value).toBe(
+        "ATMで下ろした",
+      );
+    });
+
+    it("書き直したメモは明細の行に付ける", () => {
+      const { onCommentChange } = openWith({
+        [changeKey]: { text: "ATMで下ろした", updatedAt: 1 },
+      });
+
+      const input = memoRow().querySelector<HTMLInputElement>("input.comment")!;
+      input.value = "旅行のお金";
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+
+      expect(onCommentChange).toHaveBeenCalledWith(statementKey, "旅行のお金");
+    });
+
+    it("明細の行で消したメモは、残高変動のメモに戻らない", () => {
+      openWith({
+        [changeKey]: { text: "ATMで下ろした", updatedAt: 1 },
+        [statementKey]: { text: "", updatedAt: 2 },
+      });
+
+      expect(memoRow().querySelector(".memo")!.textContent).toBe("メモを追加");
+    });
+  });
 });
 
 describe("記録にない口座間の移動(定額自動振替など)", () => {
