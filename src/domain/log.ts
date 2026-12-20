@@ -116,22 +116,29 @@ function accountFromStatements(
   return soleAccount(pairs) ?? soleAccount(sameRemark) ?? confirmed;
 }
 
+/** 明細がどのつかいわけ口座の動きか。入出金の設定が指す口座は決め手として別に持つ */
+function scopeOf(
+  input: LogInput,
+  names: Map<string, string>,
+  statement: StatementEntry,
+): Pick<PlacedStatement, "account" | "mapped"> {
+  const mapped =
+    input.tranMapping === undefined || input.tranMapping === null
+      ? null
+      : mappedAccount(input.tranMapping, statement);
+  const accountId = accountFromStatements(statement, input.statements, mapped);
+  const account =
+    accountId === null ? undefined : { accountId, accountName: names.get(accountId) ?? accountId };
+  return { account, mapped };
+}
+
 function placeStatements(input: LogInput): PlacedStatement[] {
   const names = accountNames(input.snapshots);
   const placed: PlacedStatement[] = [];
   for (const statement of primaryStatements(input.statements)) {
     const at = input.placeAt(statement.valueDate);
     if (at !== null) {
-      const mapped =
-        input.tranMapping === undefined || input.tranMapping === null
-          ? null
-          : mappedAccount(input.tranMapping, statement);
-      const accountId = accountFromStatements(statement, input.statements, mapped);
-      const account =
-        accountId === null
-          ? undefined
-          : { accountId, accountName: names.get(accountId) ?? accountId };
-      placed.push({ statement, at, account, mapped });
+      placed.push({ statement, at, ...scopeOf(input, names, statement) });
     }
   }
   return placed;
