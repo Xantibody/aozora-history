@@ -407,7 +407,7 @@ describe("detectBalanceChanges", () => {
 
 describe("workspaceSummaries", () => {
   it("スナップショットがなければ空を返す", () => {
-    expect(workspaceSummaries([], [])).toStrictEqual([]);
+    expect(workspaceSummaries([], detectBalanceChanges([], []))).toStrictEqual([]);
   });
 
   it("口座ごとに残高・期間内変動・振替純額・外部入出金・推移をまとめる", () => {
@@ -417,7 +417,7 @@ describe("workspaceSummaries", () => {
       transfer({ at: 15, from: ["100", "お財布"], to: ["101", "積立"], amount: 5000 }),
     ];
 
-    expect(workspaceSummaries([s1, s2], transfers)).toStrictEqual([
+    expect(workspaceSummaries([s1, s2], detectBalanceChanges([s1, s2], transfers))).toStrictEqual([
       {
         id: "100",
         name: "お財布",
@@ -448,7 +448,7 @@ describe("workspaceSummaries", () => {
   it("スナップショットが1件だけなら変動はゼロにする", () => {
     const snap = snapshot(10, accounts(["お財布", 100_000]));
 
-    const summaries = workspaceSummaries([snap], []);
+    const summaries = workspaceSummaries([snap], detectBalanceChanges([snap], []));
 
     expect(summaries).toHaveLength(1);
     expect(summaries[0].delta).toBe(0);
@@ -461,9 +461,11 @@ describe("workspaceSummaries", () => {
       transfer({ at: 15, from: ["100", "お財布"], to: ["999", "外部"], amount: 5000 }),
     ];
 
-    expect(workspaceSummaries([snap], transfers).map((summary) => summary.id)).toStrictEqual([
-      "100",
-    ]);
+    expect(
+      workspaceSummaries([snap], detectBalanceChanges([snap], transfers)).map(
+        (summary) => summary.id,
+      ),
+    ).toStrictEqual(["100"]);
   });
 
   it("期間内の増減は振替と外部入出金の合計に一致する", () => {
@@ -476,7 +478,11 @@ describe("workspaceSummaries", () => {
       transfer({ at: 20, from: ["100", "お財布"], to: ["101", "積立"], amount: 30_000 }),
     ];
 
-    const summaries = workspaceSummaries([s1, s2, s3], records, (ms) => ms >= 20);
+    const summaries = workspaceSummaries(
+      [s1, s2, s3],
+      detectBalanceChanges([s1, s2, s3], records),
+      (ms) => ms >= 20,
+    );
 
     expect(
       summaries.map((summary) => [summary.delta, summary.transferNet, summary.externalNet]),
@@ -492,7 +498,9 @@ describe("workspaceSummaries", () => {
     const s1 = snapshot(10, accounts(["お財布", 100_000]));
     const s2 = snapshot(20, accounts(["お財布", 130_000]));
 
-    expect(workspaceSummaries([s1, s2], [], (ms) => ms >= 15)).toStrictEqual([
+    expect(
+      workspaceSummaries([s1, s2], detectBalanceChanges([s1, s2], []), (ms) => ms >= 15),
+    ).toStrictEqual([
       {
         id: "100",
         name: "お財布",
@@ -550,7 +558,13 @@ describe("sortTransfersDesc", () => {
 describe("logEntries", () => {
   it("記録がなければ空を返す", () => {
     expect(
-      logEntries({ snapshots: [], transfers: [], statements: [], placeAt: () => null }),
+      logEntries({
+        snapshots: [],
+        transfers: [],
+        changes: [],
+        statements: [],
+        placeAt: () => null,
+      }),
     ).toStrictEqual([]);
   });
 
@@ -563,6 +577,7 @@ describe("logEntries", () => {
     const entries = logEntries({
       snapshots: [s1, s2],
       transfers: [record],
+      changes: detectBalanceChanges([s1, s2], [record]),
       statements: [],
       placeAt: () => null,
     });
@@ -582,6 +597,7 @@ describe("logEntries", () => {
     const entries = logEntries({
       snapshots: [snap],
       transfers: [],
+      changes: detectBalanceChanges([snap], []),
       statements: [],
       placeAt: () => null,
     });
@@ -597,6 +613,7 @@ describe("logEntries", () => {
     const entries = logEntries({
       snapshots: [s1, s2],
       transfers: [record],
+      changes: detectBalanceChanges([s1, s2], [record]),
       statements: [],
       placeAt: () => null,
     });
@@ -612,6 +629,7 @@ describe("logEntries", () => {
     const entries = logEntries({
       snapshots: [s1, s2],
       transfers: [record],
+      changes: detectBalanceChanges([s1, s2], [record]),
       statements: [],
       placeAt: () => null,
     });

@@ -5,7 +5,6 @@ import type { StatementBook } from "./statement-interval.ts";
 import type { StatementEntry } from "./statement.ts";
 import type { TranMapping } from "./tran-mapping.ts";
 import { counterparty } from "./counterparty.ts";
-import { detectBalanceChanges } from "./ledger.ts";
 import { foldExplained } from "./statement-change.ts";
 import { mappedAccount } from "./tran-mapping.ts";
 import { settlementIn } from "./statement-interval.ts";
@@ -65,6 +64,8 @@ const logRank = (entry: LogEntry): number => (entry.kind === "snapshot" ? 1 : 0)
 export interface LogInput {
   snapshots: BalanceSnapshot[];
   transfers: TransferRecord[];
+  /** 区間ごと・口座ごとの残高変動。transfers を差し引いて数えたもの */
+  changes: BalanceChange[];
   /**
    * 取り込んだ明細すべて。行として並べるのは代表口座の明細だけで、
    * つかいわけ口座の明細は代表口座の明細がどの口座の動きかを読むのに使う
@@ -213,9 +214,7 @@ function transferEntry(statements: StatementEntry[], transfer: TransferRecord): 
 }
 
 export function logEntries(input: LogInput): LogEntry[] {
-  const changes = detectBalanceChanges(input.snapshots, input.transfers).filter(
-    (change) => change.externalDelta !== 0,
-  );
+  const changes = input.changes.filter((change) => change.externalDelta !== 0);
   const placed = placeStatements(input);
   const folded = foldExplained(changes, placed);
 

@@ -2,7 +2,7 @@ import type { BalanceSnapshot, TransferRecord } from "./ledger.ts";
 import { describe, expect, it } from "vitest";
 import type { LogEntry } from "./log.ts";
 import type { StatementEntry } from "./statement.ts";
-import { logEntries } from "./log.ts";
+import { readLedger } from "./ledger-reading.ts";
 import { reconcile } from "./reconcile.ts";
 
 const WALLET = { id: "1", name: "01: お財布" };
@@ -34,12 +34,6 @@ function transfer(transferredAt: number, amount: number): TransferRecord {
 
 const december = (day: number, hour: number, minute: number): number =>
   new Date(2026, 11, day, hour, minute).getTime();
-
-/** 前日以前の明細をその日の終わりに置く。ダッシュボードが渡しているものと同じ役 */
-function endOfDay(valueDate: string): number {
-  const [year, month, day] = valueDate.split("-").map(Number);
-  return new Date(year, month - 1, day + 1).getTime() - 1;
-}
 
 /** 起算日・金額・取引後の残高・摘要 */
 type Row = [valueDate: string, amount: number, balance: number, remark: string];
@@ -215,13 +209,11 @@ describe("reconcile", () => {
       ]),
     ];
 
-    const ledger = reconcile({ snapshots, transfers: [recorded], statements });
-    const log = logEntries({
-      snapshots,
-      transfers: ledger.transfers,
-      statements,
-      placeAt: endOfDay,
-    });
+    // 月末に読む。前日以前の明細は、ダッシュボードと同じく起算日の終わりに置かれる
+    const { log } = readLedger(
+      { snapshots, transfers: [recorded], statements },
+      december(31, 12, 0),
+    );
 
     expect(log.filter((entry) => entry.kind === "external")).toStrictEqual([]);
     expect(transfersIn(log)).toStrictEqual(["1→3:5000", "2→1:30000"]);

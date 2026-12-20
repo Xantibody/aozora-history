@@ -261,7 +261,8 @@ function netOf(changes: BalanceChange[], pick: (change: BalanceChange) => number
 }
 
 /**
- * 口座(workspace)ごとのKPIサマリー。全期間の記録とinPeriodを渡す。
+ * 口座(workspace)ごとのKPIサマリー。全期間の残高記録と残高変動、inPeriodを渡す。
+ * 残高変動は、記録済みの振替も拾い直した振替も差し引いて数えたもの(readLedger の changes)。
  *
  * 増減・振替・外部入出金は、期間内に終わるスナップショット区間だけを見て
  * 同じ足し算から出す。区間ごとに 増減 = 振替 + 外部入出金 が成り立つので、
@@ -274,10 +275,10 @@ function netOf(changes: BalanceChange[], pick: (change: BalanceChange) => number
  */
 export function workspaceSummaries(
   snapshots: BalanceSnapshot[],
-  transfers: TransferRecord[],
+  allChanges: BalanceChange[],
   inPeriod: (epochMs: number) => boolean = () => true,
 ): WorkspaceSummary[] {
-  const changes = detectBalanceChanges(snapshots, transfers).filter((ch) => inPeriod(ch.toTakenAt));
+  const changes = allChanges.filter((ch) => inPeriod(ch.toTakenAt));
   return balanceSeries(snapshots.filter((sn) => inPeriod(sn.takenAt))).map((series) => {
     const lastPoint = series.points.at(-1) ?? series.points[0];
     const mine = changes.filter((ch) => ch.accountId === series.id);
