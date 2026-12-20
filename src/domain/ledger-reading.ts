@@ -1,5 +1,6 @@
 import type { BalanceChange, BalanceSnapshot, TransferRecord } from "./ledger.ts";
 import type { AutoTransferSetting } from "./auto-transfer.ts";
+import type { ExternalReading } from "./external.ts";
 import type { LogEntry } from "./log.ts";
 import type { StatementEntry } from "./statement.ts";
 import type { TranMapping } from "./tran-mapping.ts";
@@ -52,27 +53,31 @@ export interface LedgerReading {
  *
  * 振替の拾い直しは2段で行う。口座別明細に載っている振替を先に数え、それでも
  * 残った差額のうち打ち消し合うものを組み直す。差額は同じ区間の外部入出金と
- * 混ざると振替の分を切り出せないため、日付も口座も持つ明細を先に使う
+ * 混ざると振替の分を切り出せないため、日付も口座も持つ明細を先に使う。
+ * 組み直す前に、明細で外部入出金と分かる差額は除いておく。同じ区間で同じ額が
+ * 出ていき別の口座に入っても、明細に外との出入りとして載っていれば振替ではない
  */
 export function readLedger(records: LedgerRecords, now: number): LedgerReading {
   const { snapshots, statements = [] } = records;
+  const externalsOf = (changes: BalanceChange[]): ExternalReading =>
+    readExternals({
+      snapshots,
+      changes,
+      statements,
+      placeAt: (valueDate) => statementAt(valueDate, now),
+      tranMapping: records.tranMapping,
+    });
   const fromStatements = unrecordedTransfers(snapshots, records.transfers, statements);
   const known = [...records.transfers, ...fromStatements];
+  const leftover = externalsOf(detectBalanceChanges(snapshots, known)).changes;
   const paired = pairedTransfers(
-    detectBalanceChanges(snapshots, known),
+    leftover.map(({ change }) => change),
     records.autoTransfers ?? [],
   );
   const transfers = [...known, ...paired].toSorted(
     (left, right) => left.transferredAt - right.transferredAt,
   );
   const changes = detectBalanceChanges(snapshots, transfers);
-  const externals = readExternals({
-    snapshots,
-    changes,
-    statements,
-    placeAt: (valueDate) => statementAt(valueDate, now),
-    tranMapping: records.tranMapping,
-  });
-  const log = logEntries({ snapshots, transfers, statements, externals });
+  const log = logEntries({ snapshots, transfers, statements, externals: externalsOf(changes) });
   return { transfers, detected: [...fromStatements, ...paired], changes, log };
 }

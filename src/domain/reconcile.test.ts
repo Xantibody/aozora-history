@@ -70,6 +70,21 @@ function transfersIn(log: LogEntry[]): string[] {
     .map(({ transfer: tr }) => `${tr.from.id}→${tr.to.id}:${tr.amount}`);
 }
 
+type StatementLine = Extract<LogEntry, { kind: "statement" }>;
+
+/** ログに並んだ代表口座の明細を「口座:金額」で */
+function statementsIn(log: LogEntry[]): string[] {
+  return log
+    .filter((entry): entry is StatementLine => entry.kind === "statement")
+    .map(({ account, statement }) => `${account?.accountId}:${statement.amount}`);
+}
+
+/** 12/14 にお財布から10,000円出ていき、12/15 に積立へ10,000円入った台帳 */
+const crossing = [
+  snapshot(december(12, 9, 0), { "1": 30_000, "2": 50_000 }),
+  snapshot(december(16, 9, 0), { "1": 20_000, "2": 60_000 }),
+];
+
 describe("振替の拾い直し", () => {
   it("記録がなくても、打ち消し合う増減は口座間の振替として拾い直す", () => {
     // 定額自動振替: お財布 → 支払い箱 に 80,000円。拡張は操作を検知していない
@@ -272,5 +287,19 @@ describe("振替の拾い直し", () => {
 
     expect(result.transfers).toStrictEqual([]);
     expect(unexplained(result)).toStrictEqual([-1000, 1000, 1000, -1000]);
+  });
+
+  it("同じ区間で同じ額が出入りしても、代表口座の明細に載っていれば振替に組まない", () => {
+    // 代表口座の明細は口座の外との出入りだけを載せる。ATMの出金と振込の入金が
+    // 同じ額で重なっただけで、口座間では動いていない
+    const statements = primaryLines([
+      ["2026-12-14", -10_000, 70_000, "ATM"],
+      ["2026-12-15", 10_000, 80_000, "振込 サンプル"],
+    ]);
+
+    const { log } = readLedger({ snapshots: crossing, transfers: [], statements }, NOW);
+
+    expect(transfersIn(log)).toStrictEqual([]);
+    expect(statementsIn(log)).toStrictEqual(["2:10000", "1:-10000"]);
   });
 });
