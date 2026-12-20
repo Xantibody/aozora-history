@@ -127,30 +127,6 @@ function ownAccountMatch(placed: PlacedStatement[], change: BalanceChange): Plac
 
 type Match = (placed: PlacedStatement[], change: BalanceChange) => PlacedStatement[];
 
-/** 明細と残高変動の突き合わせの結果 */
-export interface Explained {
-  /** 明細で説明が付き、行として出さなくなった変動 */
-  folded: Set<BalanceChange>;
-  /**
-   * そのうち、どの区間のどの口座の動きかまで明細で決まった変動。区間は残高から
-   * 決まった明細だけを見る。口座の分からない明細は、その区間で同じ向きの変動が
-   * 1つしかないときだけ、その口座の動きと決まる
-   */
-  pinned: Set<BalanceChange>;
-}
-
-/**
- * 口座の分からない明細が説明しうる変動が1つしかないか。候補が2つあれば、
- * 先に当てた方の口座の動きだったとは言い切れない(もう片方が口座間の振替の
- * 入金側で、定額自動振替の設定から決まることもある)
- */
-function soleCandidate(changes: BalanceChange[], line: PlacedStatement): boolean {
-  const candidates = changes.filter(
-    (change) => withinChange(line, change) && sameSign(line.statement.amount, change.externalDelta),
-  );
-  return candidates.length === 1;
-}
-
 /** 突き合わせの途中経過。畳んだ変動と、明細に書き込んだ口座・対応を持つ */
 interface Folding {
   changes: BalanceChange[];
@@ -177,8 +153,7 @@ function foldWith(folding: Folding, match: Match): number {
 
 /**
  * 代表口座の明細と、つかいわけ口座の残高変動を突き合わせて、説明が付いた
- * 残高変動と、そのうち口座まで決まった変動を返す。突き合わせた明細には口座を
- * 書き込む(引数を書き換える)。
+ * 残高変動を返す。突き合わせた明細には口座を書き込む(引数を書き換える)。
  *
  * 代表口座(円普通預金)の残高はつかいわけ口座の合計なので、代表口座に残高が
  * 動く取引は必ずどれかのつかいわけ口座の残高も同じだけ動かす。突き合わせずに
@@ -194,8 +169,10 @@ function foldWith(folding: Folding, match: Match): number {
  * 取り込めていない入出金や、複数口座の動きが同じ区間に重なった場合を、
  * 隠して無かったことにはしない
  */
-export function foldExplained(changes: BalanceChange[], placed: PlacedStatement[]): Explained {
-  const scoped = new Set(placed.filter((line) => line.account !== undefined));
+export function foldExplained(
+  changes: BalanceChange[],
+  placed: PlacedStatement[],
+): Set<BalanceChange> {
   const folding: Folding = { changes, placed, folded: new Set() };
   let chosen = 1;
   while (chosen > 0) {
@@ -203,10 +180,5 @@ export function foldExplained(changes: BalanceChange[], placed: PlacedStatement[
     foldWith(folding, summedMatch);
     chosen = foldWith(folding, ownAccountMatch);
   }
-  const pinnedBy = (line: PlacedStatement, change: BalanceChange): boolean =>
-    line.closesAt === change.toTakenAt && (scoped.has(line) || soleCandidate(changes, line));
-  const pinned = [...folding.folded].filter((change) =>
-    placed.filter((line) => line.explains === change).every((line) => pinnedBy(line, change)),
-  );
-  return { folded: folding.folded, pinned: new Set(pinned) };
+  return folding.folded;
 }

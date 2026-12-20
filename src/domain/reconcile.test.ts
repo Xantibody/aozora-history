@@ -289,9 +289,9 @@ describe("振替の拾い直し", () => {
     expect(unexplained(result)).toStrictEqual([-1000, 1000, 1000, -1000]);
   });
 
-  it("同じ区間で同じ額が出入りしても、代表口座の明細に載っていれば振替に組まない", () => {
-    // 代表口座の明細は口座の外との出入りだけを載せる。ATMの出金と振込の入金が
-    // 同じ額で重なっただけで、口座間では動いていない
+  it("代表口座の明細だけでは、同じ区間で同じ額が出入りした差額の組み直しを止めない", () => {
+    // 代表口座の明細は口座ごとの内訳を表さない。お財布で出金と入金が10,000円ずつあり、
+    // 別に積立へ10,000円振り替えたのかもしれず、明細だけではどちらとも言い切れない
     const statements = primaryLines([
       ["2026-12-14", -10_000, 70_000, "ATM"],
       ["2026-12-15", 10_000, 80_000, "振込 サンプル"],
@@ -299,8 +299,7 @@ describe("振替の拾い直し", () => {
 
     const { log } = readLedger({ snapshots: crossing, transfers: [], statements }, NOW);
 
-    expect(transfersIn(log)).toStrictEqual([]);
-    expect(statementsIn(log)).toStrictEqual(["2:10000", "1:-10000"]);
+    expect(transfersIn(log)).toStrictEqual(["1→2:10000"]);
   });
 
   it("同じ区間で同じ額が出入りしても、口座別明細に外との出入りとして載っていれば振替に組まない", () => {
@@ -401,5 +400,30 @@ describe("振替の拾い直し", () => {
 
     expect(transfersIn(log)).toStrictEqual(["1→2:100"]);
     expect(statementsIn(log)).toStrictEqual(["3:100"]);
+  });
+
+  it("口座別明細のある口座は、代表口座の明細の一部だけで差額の説明が付いたことにしない", () => {
+    // お財布は12/13に100円下ろし、12/14に100円の振込が入り、12/15に積立へ100円振り替えた。
+    // 外との出入りは打ち消し合い、お財布の差額 -100円は振替の分。積立の口座別明細は無い
+    const statements = [
+      ...accountLines(WALLET.id, [
+        ["2026-12-13", -100, 900, "ATM"],
+        ["2026-12-14", 100, 1000, "振込 サンプル"],
+        ["2026-12-15", -100, 900, "振替 02: 積立"],
+      ]),
+      ...primaryLines([
+        ["2026-12-13", -100, 1900, "ATM"],
+        ["2026-12-14", 100, 2000, "振込 サンプル"],
+      ]),
+    ];
+    const snapshots = [
+      snapshot(december(12, 9, 0), { "1": 1000, "2": 1000 }),
+      snapshot(december(16, 9, 0), { "1": 900, "2": 1100 }),
+    ];
+
+    const { log } = readLedger({ snapshots, transfers: [], statements }, NOW);
+
+    expect(transfersIn(log)).toStrictEqual(["1→2:100"]);
+    expect(log.filter((entry) => entry.kind === "external")).toStrictEqual([]);
   });
 });

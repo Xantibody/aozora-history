@@ -48,8 +48,12 @@ export interface ExternalReading {
   statements: PlacedStatement[];
   changes: ExternalChange[];
   /**
-   * 明細から、口座の外との出入りと口座まで決まった変動。代表口座の明細で口座まで
-   * 決まったものと、口座別明細の外との出入りの合計がちょうど合うもの
+   * 口座の外との出入りだと明細から言い切れる変動。その口座の口座別明細のうち、
+   * 残高から区間の決まった振替以外の合計がちょうど合うもの。
+   *
+   * 代表口座の明細では言い切らない。口座ごとの出入りの内訳を表さないので、
+   * 同じ口座で出金と入金が打ち消し合う区間では、一部の明細で差額がたまたま合う。
+   * どの口座の出入りかも、同じ向きの変動が複数あれば決まらない
    */
   pinned: Set<BalanceChange>;
 }
@@ -168,13 +172,12 @@ export function readExternals(input: ExternalInput): ExternalReading {
   const changes = input.changes.filter((change) => change.externalDelta !== 0);
   const placed = placeStatements(input);
   const linesOf = accountLinesOf(input.snapshots, input.statements);
-  const { folded, pinned } = foldExplained(changes, placed);
-  const brokenDown = changes.filter((change) => breakdownIn(linesOf(change), change).length > 0);
+  const folded = foldExplained(changes, placed);
   return {
     statements: placed,
     changes: changes
       .filter((change) => !folded.has(change))
       .map((change) => ({ change, counterparty: counterpartyIn(linesOf(change), change) })),
-    pinned: new Set([...pinned, ...brokenDown]),
+    pinned: new Set(changes.filter((change) => breakdownIn(linesOf(change), change).length > 0)),
   };
 }
