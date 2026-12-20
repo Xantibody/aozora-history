@@ -1,9 +1,9 @@
 import type { BalanceSnapshot, TransferRecord } from "./ledger.ts";
 import { describe, expect, it } from "vitest";
+import type { LedgerReading } from "./ledger-reading.ts";
 import type { LogEntry } from "./log.ts";
 import type { StatementEntry } from "./statement.ts";
 import { readLedger } from "./ledger-reading.ts";
-import { reconcile } from "./reconcile.ts";
 
 const WALLET = { id: "1", name: "01: お財布" };
 const SAVINGS = { id: "2", name: "02: 積立" };
@@ -35,6 +35,14 @@ function transfer(transferredAt: number, amount: number): TransferRecord {
 const december = (day: number, hour: number, minute: number): number =>
   new Date(2026, 11, day, hour, minute).getTime();
 
+/** 読む時刻。前日以前の明細は、ダッシュボードと同じく起算日の終わりに置かれる */
+const NOW = december(31, 12, 0);
+
+/** 振替で説明の付かなかった増減。区間の古い順、同じ区間では口座の順 */
+function unexplained(reading: LedgerReading): number[] {
+  return reading.changes.map((change) => change.externalDelta).filter((delta) => delta !== 0);
+}
+
 /** 起算日・金額・取引後の残高・摘要 */
 type Row = [valueDate: string, amount: number, balance: number, remark: string];
 
@@ -62,7 +70,7 @@ function transfersIn(log: LogEntry[]): string[] {
     .map(({ transfer: tr }) => `${tr.from.id}→${tr.to.id}:${tr.amount}`);
 }
 
-describe("reconcile", () => {
+describe("振替の拾い直し", () => {
   it("記録がなくても、打ち消し合う増減は口座間の振替として拾い直す", () => {
     // 定額自動振替: お財布 → 支払い箱 に 80,000円。拡張は操作を検知していない
     const snapshots = [
@@ -70,12 +78,12 @@ describe("reconcile", () => {
       snapshot(200, { "1": 420_000, "3": 90_000 }),
     ];
 
-    const result = reconcile({ snapshots, transfers: [] });
+    const result = readLedger({ snapshots, transfers: [] }, NOW);
 
     expect(result.detected).toStrictEqual([
       { transferredAt: 200, from: WALLET, to: PAYMENTS, amount: 80_000 },
     ]);
-    expect(result.changes).toStrictEqual([]);
+    expect(unexplained(result)).toStrictEqual([]);
   });
 
   it("拾い直した振替は記録済みの振替と1本にまとめ、時刻順に並べる", () => {
@@ -85,7 +93,7 @@ describe("reconcile", () => {
     ];
     const recorded = transfer(50, 1000);
 
-    const result = reconcile({ snapshots, transfers: [recorded] });
+    const result = readLedger({ snapshots, transfers: [recorded] }, NOW);
 
     expect(result.transfers.map((tr) => tr.transferredAt)).toStrictEqual([50, 300]);
   });
@@ -96,20 +104,20 @@ describe("reconcile", () => {
       snapshot(300, { "1": 495_000, "3": 15_000 }),
     ];
 
-    const result = reconcile({ snapshots, transfers: [transfer(200, 5000)] });
+    const result = readLedger({ snapshots, transfers: [transfer(200, 5000)] }, NOW);
 
     expect(result.detected).toStrictEqual([]);
-    expect(result.changes.map((ch) => ch.externalDelta)).toStrictEqual([0, 0]);
+    expect(unexplained(result)).toStrictEqual([]);
   });
 
   it("打ち消し合わない増減は外部入出金として残す", () => {
     // 給与の入金。相手になる口座がないので振替にはできない
     const snapshots = [snapshot(100, { "1": 500_000 }), snapshot(200, { "1": 800_000 })];
 
-    const result = reconcile({ snapshots, transfers: [] });
+    const result = readLedger({ snapshots, transfers: [] }, NOW);
 
     expect(result.detected).toStrictEqual([]);
-    expect(result.changes.map((ch) => ch.externalDelta)).toStrictEqual([300_000]);
+    expect(unexplained(result)).toStrictEqual([300_000]);
   });
 
   it("同じ金額の候補が複数あるときは推測せず差額のまま残す", () => {
@@ -119,10 +127,10 @@ describe("reconcile", () => {
       snapshot(200, { "1": 5000, "2": 5000, "3": 15_000 }),
     ];
 
-    const result = reconcile({ snapshots, transfers: [] });
+    const result = readLedger({ snapshots, transfers: [] }, NOW);
 
     expect(result.detected).toStrictEqual([]);
-    expect(result.changes).toHaveLength(3);
+    expect(unexplained(result)).toStrictEqual([-5000, -5000, 5000]);
   });
 
   it("定額自動振替の設定に合う組が1つだけなら、候補が複数でも組める", () => {
@@ -133,12 +141,12 @@ describe("reconcile", () => {
     ];
     const setting = { id: "9001", from: SAVINGS, to: PAYMENTS, amount: 5000 };
 
-    const result = reconcile({ snapshots, transfers: [], autoTransfers: [setting] });
+    const result = readLedger({ snapshots, transfers: [], autoTransfers: [setting] }, NOW);
 
     expect(result.detected).toStrictEqual([
       { transferredAt: 200, from: SAVINGS, to: PAYMENTS, amount: 5000 },
     ]);
-    expect(result.changes.map((ch) => ch.externalDelta)).toStrictEqual([-5000]);
+    expect(unexplained(result)).toStrictEqual([-5000]);
   });
 
   it("設定に合う組が複数あるときは、やはり推測しない", () => {
@@ -151,7 +159,7 @@ describe("reconcile", () => {
       { id: "9002", from: WALLET, to: PAYMENTS, amount: 5000 },
     ];
 
-    const result = reconcile({ snapshots, transfers: [], autoTransfers: settings });
+    const result = readLedger({ snapshots, transfers: [], autoTransfers: settings }, NOW);
 
     expect(result.detected).toStrictEqual([]);
   });
@@ -163,10 +171,10 @@ describe("reconcile", () => {
       snapshot(300, { "1": 5000, "3": 15_000 }),
     ];
 
-    const result = reconcile({ snapshots, transfers: [] });
+    const result = readLedger({ snapshots, transfers: [] }, NOW);
 
     expect(result.detected).toStrictEqual([]);
-    expect(result.changes.map((ch) => ch.externalDelta)).toStrictEqual([-5000, 5000]);
+    expect(unexplained(result)).toStrictEqual([-5000, 5000]);
   });
 
   it("金額が同じでも増減の向きが同じならペアにしない", () => {
@@ -175,10 +183,10 @@ describe("reconcile", () => {
       snapshot(200, { "1": 15_000, "3": 15_000 }),
     ];
 
-    const result = reconcile({ snapshots, transfers: [] });
+    const result = readLedger({ snapshots, transfers: [] }, NOW);
 
     expect(result.detected).toStrictEqual([]);
-    expect(result.changes).toHaveLength(2);
+    expect(unexplained(result)).toStrictEqual([5000, 5000]);
   });
 
   it("振替ページを通らなかった振替を口座別明細から拾い直し、外部への出金を二重に出さない", () => {
@@ -209,11 +217,7 @@ describe("reconcile", () => {
       ]),
     ];
 
-    // 月末に読む。前日以前の明細は、ダッシュボードと同じく起算日の終わりに置かれる
-    const { log } = readLedger(
-      { snapshots, transfers: [recorded], statements },
-      december(31, 12, 0),
-    );
+    const { log } = readLedger({ snapshots, transfers: [recorded], statements }, NOW);
 
     expect(log.filter((entry) => entry.kind === "external")).toStrictEqual([]);
     expect(transfersIn(log)).toStrictEqual(["1→3:5000", "2→1:30000"]);
@@ -243,13 +247,13 @@ describe("reconcile", () => {
       ]),
     ];
 
-    const result = reconcile({ snapshots, transfers: [afternoon], statements });
+    const result = readLedger({ snapshots, transfers: [afternoon], statements }, NOW);
 
     expect(result.transfers).toStrictEqual([
       { transferredAt: december(14, 12, 0), from: WALLET, to: PAYMENTS, amount: 1000 },
       afternoon,
     ]);
-    expect(result.changes.map((change) => change.externalDelta)).toStrictEqual([0, 0, 0, 0]);
+    expect(unexplained(result)).toStrictEqual([]);
   });
 
   it("摘要の口座名と食い違う出金と入金は振替として組まず、差額のまま残す", () => {
@@ -264,11 +268,9 @@ describe("reconcile", () => {
       ...accountLines(PAYMENTS.id, [["2026-12-14", 1000, 11_000, "振替 04: 旅行"]]),
     ];
 
-    const result = reconcile({ snapshots, transfers: [], statements });
+    const result = readLedger({ snapshots, transfers: [], statements }, NOW);
 
     expect(result.transfers).toStrictEqual([]);
-    expect(result.changes.map((change) => change.externalDelta)).toStrictEqual([
-      -1000, 1000, 1000, -1000,
-    ]);
+    expect(unexplained(result)).toStrictEqual([-1000, 1000, 1000, -1000]);
   });
 });
