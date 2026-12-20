@@ -137,8 +137,9 @@ export class R2Client {
       service: "s3",
       date: this.now(),
     });
-    // AIDEV-NOTE: R2の応答はCache-Controlを持たないため、Firefoxは古いGETを推測で
-    // 使い回す。その版をIf-Matchにすると、R2が先へ進んでいる限りPUTが412で断られ続ける
+    // AIDEV-NOTE: FirefoxはCache-Controlのない応答を推測で使い回す。その古い版をIf-Matchに
+    // すると、R2が先へ進んでいる限りPUTが412で断られ続ける。台帳に付ける印(upload)だけでは、
+    // 印の付く前にキャッシュされた応答が残る
     return this.fetchFn(url.toString(), { method, headers, body, cache: "no-store" });
   }
 
@@ -160,7 +161,8 @@ export class R2Client {
   public async upload(data: LedgerData, base: BaseVersion | null): Promise<UploadResult> {
     const res = await this.request("PUT", {
       body: JSON.stringify(data),
-      headers: preconditionOf(base),
+      // R2はこれを覚えてGETの応答に付けるので、この修正の入っていない端末もキャッシュを使い回さない
+      headers: { "cache-control": "no-store", ...preconditionOf(base) },
     });
     if (res.status === HTTP_PRECONDITION_FAILED) {
       return "conflict";

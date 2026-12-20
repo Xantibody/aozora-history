@@ -129,6 +129,15 @@ describe("R2Client", () => {
     expect(requests[0].headers["content-type"]).toBe("application/json");
   });
 
+  it("台帳には、どの端末も読み込みでキャッシュを使い回さないよう印を付けて置く", async () => {
+    const { fetchFn, requests } = fakeFetch([{ status: 200 }]);
+
+    await client(fetchFn).upload(remoteLedger, null);
+
+    // R2はPUTのCache-Controlを覚え、以後のGETの応答に付ける
+    expect(requests[0].headers["cache-control"]).toBe("no-store");
+  });
+
   it("読んだ版があれば、その版から変わっていないときだけ書くようIf-Matchを付ける", async () => {
     const { fetchFn, requests } = fakeFetch([{ status: 200 }]);
 
