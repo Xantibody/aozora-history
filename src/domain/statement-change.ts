@@ -86,11 +86,22 @@ function singleMatch(placed: PlacedStatement[], change: BalanceChange): PlacedSt
   return mapped.length === 1 ? mapped : [];
 }
 
-/** 区間内の同じ向きの明細を合わせてちょうど説明できるなら、その全部 */
+/**
+ * 区間の明細を合わせてちょうど説明できるなら、その全部。
+ *
+ * どの明細も残高からこの区間の動きと決まり、口座別明細からこの口座の動きと
+ * 分かっていれば、入金も出金も足し合わせる(給与と出金が同じ区間に入ったときなど)。
+ * ひとつでも区間か口座が決まっていない明細があれば、同じ向きの明細だけを足す。
+ * 向きの違う明細を足すと、別の区間や別の口座の明細を混ぜても合計がたまたま合いうる
+ */
 function summedMatch(placed: PlacedStatement[], change: BalanceChange): PlacedStatement[] {
-  const lines = freeLines(placed, change).filter((line) =>
-    sameSign(line.statement.amount, change.externalDelta),
+  const free = freeLines(placed, change);
+  const settled = free.every(
+    (line) => line.closesAt === change.toTakenAt && line.account?.accountId === change.accountId,
   );
+  const lines = settled
+    ? free
+    : free.filter((line) => sameSign(line.statement.amount, change.externalDelta));
   const total = lines.reduce((sum, line) => sum + line.statement.amount, 0);
   return lines.length > 0 && total === change.externalDelta ? lines : [];
 }
