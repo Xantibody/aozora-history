@@ -1,5 +1,5 @@
 import type { BalanceChange, BalanceSnapshot } from "./ledger.ts";
-import { accountLinesOf, counterpartyIn } from "./counterparty.ts";
+import { accountLinesOf, breakdownIn, counterpartyIn } from "./counterparty.ts";
 import { primaryStatements, sortStatementsDesc } from "./statement.ts";
 import type { PlacedStatement } from "./statement-change.ts";
 import type { StatementBook } from "./statement-interval.ts";
@@ -40,6 +40,8 @@ interface ExternalChange {
   change: BalanceChange;
   /** 口座別明細から分かった相手(引落先など)の摘要。分からなければ無い */
   counterparty: string | undefined;
+  /** 口座別明細のうち、この変動の内訳と分かった外との出入り。分からなければ空 */
+  breakdown: StatementEntry[];
 }
 
 export interface ExternalReading {
@@ -161,6 +163,13 @@ export function readExternals(input: ExternalInput): ExternalReading {
     statements: placed,
     changes: changes
       .filter((change) => !folded.has(change))
-      .map((change) => ({ change, counterparty: counterpartyIn(linesOf(change), change) })),
+      .map((change) => {
+        const lines = linesOf(change);
+        return {
+          change,
+          counterparty: counterpartyIn(lines, change),
+          breakdown: breakdownIn(lines, change),
+        };
+      }),
   };
 }

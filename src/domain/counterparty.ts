@@ -2,6 +2,7 @@ import type { BalanceChange, BalanceSnapshot } from "./ledger.ts";
 import { accountBooks, settlementIn } from "./statement-interval.ts";
 import { dayStart, valueDateOf } from "./statement.ts";
 import type { StatementEntry } from "./statement.ts";
+import { isTransferLine } from "./statement-transfer.ts";
 
 /**
  * 起算日で見て、明細がその増減の区間に入りうるか。明細は起算日(日単位)しか
@@ -71,4 +72,14 @@ export function accountLinesOf(
 export function counterpartyIn(lines: StatementEntry[], change: BalanceChange): string | undefined {
   const matched = lines.filter((line) => line.amount === change.externalDelta);
   return matched.length === 1 && matched[0].remark !== "" ? matched[0].remark : undefined;
+}
+
+/**
+ * 区間の口座別明細のうち、口座の外との出入りで、合わせてちょうどこの変動に
+ * なるもの。合わなければ空。振替の明細は除く(数えた振替は変動から差し引いてある)
+ */
+export function breakdownIn(lines: StatementEntry[], change: BalanceChange): StatementEntry[] {
+  const outside = lines.filter((line) => !isTransferLine(line));
+  const total = outside.reduce((sum, line) => sum + line.amount, 0);
+  return outside.length > 0 && total === change.externalDelta ? outside : [];
 }

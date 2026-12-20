@@ -302,4 +302,18 @@ describe("振替の拾い直し", () => {
     expect(transfersIn(log)).toStrictEqual([]);
     expect(statementsIn(log)).toStrictEqual(["2:10000", "1:-10000"]);
   });
+
+  it("同じ区間で同じ額が出入りしても、口座別明細に外との出入りとして載っていれば振替に組まない", () => {
+    // 口座別明細は口座間の振替を「振替 <相手の口座名>」として載せる。
+    // どちらの明細もそうではないので、外との出入りが同じ額で重なっただけ
+    const statements = [
+      ...accountLines(WALLET.id, [["2026-12-14", -10_000, 20_000, "ATM"]]),
+      ...accountLines(SAVINGS.id, [["2026-12-15", 10_000, 60_000, "振込 サンプル"]]),
+    ];
+
+    const result = readLedger({ snapshots: crossing, transfers: [], statements }, NOW);
+
+    expect(transfersIn(result.log)).toStrictEqual([]);
+    expect(unexplained(result)).toStrictEqual([-10_000, 10_000]);
+  });
 });
