@@ -86,6 +86,89 @@ C-4 を土台にして、C-5 の標準要素を足すのがよい。
 - popover(Firefox 125)と View Transitions(Firefox 144)は、下限を上げるときに足す
 - React にしたくなったら Preact(+6.5KB)にして、グラフは自前の SVG のまま
 
+## C-4 の仕上げ
+
+C-4 を軸にする。書体・数字・字詰め・余白の決まりを足した版を、キャンバスの3ページ目に置いた。
+どれも CSS で決まり、JS は増えない。
+
+### 文字
+
+- Webフォントは読まない。英数字のフォントを和文より前に並べ、数字と「,」を英数字側の形で出す
+  - `-apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic UI", Meiryo, sans-serif`
+- 大きさは 36 / 28 / 20 / 16 / 14 / 13 / 12px、太さは 400・600・700 の3つだけ
+  - 800 はヒラギノでは W8 になり、游ゴシック UI では Bold のままなので、OS で太り方が揃わない
+- 金額は `tabular-nums` で桁をそろえ、マイナスは「−」(U+2212)。「円」は 0.5em で少し薄く添える
+- 見出しだけ `font-feature-settings: "palt"` で詰める。本文は詰めず、行間 1.6
+- 摘要の半角カナ(`ｸﾚｼﾞﾂﾄｶ-ﾄﾞ`)は、表示だけ全角にそろえる(NFKC と、カナに挟まれた「-」を「ー」に)。検索と突き合わせには銀行の文字列をそのまま使う
+
+### 細部
+
+- 余白は 4 の倍数。カードの中は 16px、カードの間は 12px
+- 角丸は入力・ボタン 8px、カード 16px、バッジは丸の3段
+- 1px の枠(`#e8ebf0`)だけで、影は付けない。浮いて見せるのはトーストだけ
+- 入力・ボタン・タブバーは高さ 44px
+- アイコンは Lucide を写して同梱し、必ず文字を添える。ホームのために `house` を足す
+- 口座カードは構成比と12月の増減を2行に分け、狭い幅でも途中で折り返さない
+
+### daisyUI のテーマ
+
+テーマの名前を `light` / `dark` にすると、いまの html の `data-theme` の切り替えと「属性なし=システムに従う」がそのまま使える。
+使う部品を `include` で絞ると、CSS は +6.4KB で済む(全部品だと +11.6KB。gzip、Tailwind 4 + daisyUI 5.8.3 で実測。いまは 7.2KB)。
+次の定義でビルドが通ることを確かめた。
+
+```css
+@plugin "daisyui" {
+  themes: false;
+  include:
+    tab, card, stat, timeline, modal, dock, badge, join, progress, radialprogress, toast, alert,
+    input, button, list, carousel, kbd;
+}
+@plugin "daisyui/theme" {
+  name: "light";
+  default: true;
+  color-scheme: light;
+  --color-base-100: #ffffff;
+  --color-base-200: #f6f7f9;
+  --color-base-300: #e8ebf0;
+  --color-base-content: #0f172a;
+  --color-neutral: #0f1b2d;
+  --color-neutral-content: #f3f6fa;
+  --color-primary: #0f172a;
+  --color-primary-content: #ffffff;
+  --color-success: #2f8f5b;
+  --color-success-content: #ffffff;
+  --radius-selector: 0.5rem;
+  --radius-field: 0.5rem;
+  --radius-box: 1rem;
+  --size-field: 0.275rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+@plugin "daisyui/theme" {
+  name: "dark";
+  prefersdark: true;
+  color-scheme: dark;
+  --color-base-100: #121821;
+  --color-base-200: #0b1016;
+  --color-base-300: #1e2733;
+  --color-base-content: #e6ecf3;
+  --color-neutral: #1a2330;
+  --color-neutral-content: #e6ecf3;
+  --color-primary: #e6ecf3;
+  --color-primary-content: #0b1016;
+  --color-success: #3fa66f;
+  --color-success-content: #0b1016;
+  --radius-selector: 0.5rem;
+  --radius-field: 0.5rem;
+  --radius-box: 1rem;
+  --size-field: 0.275rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+```
+
 ## アイコン候補
 
 いまの `src/icon.svg` は16px(ツールバー)で雲の顔・¥・矢印が潰れる。
@@ -105,5 +188,23 @@ C-4 を土台にして、C-5 の標準要素を足すのがよい。
 | `icons/icon-4-cloud-face.svg`  | ふわ雲       | いまの雲を主役にして笑顔とほっぺを足す。¥コインは小さく |
 | `icons/icon-5-clasp-purse.svg` | がま口       | お財布をがま口にして顔を付ける。口金の玉が目印          |
 | `icons/icon-6-piggy.svg`       | こぶた貯金箱 | 背中の口へ¥コインが入るところ。「分けて貯める」を表す   |
+
+### がま口の画風
+
+かわいい候補のうち、がま口を作り込む。口金を肩まで回して蝶番を付け、2つの玉を寄せた形に整え、同じ座標で8つの画風に描き分けた(キャンバスの4ページ目)。
+
+| ファイル                         | 画風       | 形                                                    |
+| -------------------------------- | ---------- | ----------------------------------------------------- |
+| `icons/gamaguchi/g1-flat.svg`    | フラット   | 整えた基本形。面を平らに塗り、影は底の一段だけ        |
+| `icons/gamaguchi/g2-line.svg`    | 線画       | 太さをそろえた線と淡い塗り。Lucide のアイコンと並ぶ   |
+| `icons/gamaguchi/g3-puffy.svg`   | ぷっくり   | グラデーションとつやで立体に                          |
+| `icons/gamaguchi/g4-pixel.svg`   | ドット絵   | 16×16 のマスに合わせた。16px でにじまない             |
+| `icons/gamaguchi/g5-wagara.svg`  | 和柄       | 藍の青海波に金の口金、朱の地。顔は描かない            |
+| `icons/gamaguchi/g6-sticker.svg` | ステッカー | 白いふちと濃い輪郭のシール。地は透明                  |
+| `icons/gamaguchi/g7-hand.svg`    | 手描き     | 紙の地に水彩の塗りと、ゆらいだ線                      |
+| `icons/gamaguchi/g8-minimal.svg` | ミニマル   | 地なし・1色。暗いツールバー用は `g8-minimal-dark.svg` |
+
+`action.default_icon` にはサイズごとに別のファイルを渡せるので、16px だけドット絵かミニマル、32px 以上は別の画風、と組み合わせてもよい。
+ミニマルの明暗は `action.theme_icons` で切り替える。
 
 決めたものを `src/icon.svg` に上書きすれば差し替わる(`manifest.firefox.json` はこのファイルを参照する)。
