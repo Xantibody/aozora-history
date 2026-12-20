@@ -1,6 +1,6 @@
 // 画面の広さを変えるための道具。ブラウザで走るテストからだけ読む
-// (node側のテストが読むと @vitest/browser/context の解決で落ちるため分けている)
-import { page } from "@vitest/browser/context";
+// (node側のテストが読むと vitest/browser の解決で落ちるため分けている)
+import { page } from "vitest/browser";
 
 /** 下部バーに切り替わる境界(Tailwindのsm=640px)より狭い側 */
 export function usePhone(): Promise<void> {
