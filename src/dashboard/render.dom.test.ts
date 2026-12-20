@@ -1885,6 +1885,64 @@ describe("代表口座の明細をログに統合する", () => {
     );
   });
 
+  describe("口座チップで絞り込んだとき", () => {
+    const atm: BalanceSnapshot[] = [
+      {
+        takenAt: Date.UTC(2026, 6, 16, 0, 0),
+        updatedAt: null,
+        accounts: [
+          { id: "133331", name: "01: お財布", balance: 120_000 },
+          { id: "133332", name: "02: 積立", balance: 50_000 },
+        ],
+      },
+      {
+        takenAt: Date.UTC(2026, 6, 16, 12, 0),
+        updatedAt: null,
+        accounts: [
+          { id: "133331", name: "01: お財布", balance: 100_000 },
+          { id: "133332", name: "02: 積立", balance: 50_000 },
+        ],
+      },
+    ];
+    const withdrawal = {
+      entryNumber: "0001",
+      valueDate: "2026-07-16",
+      amount: -20_000,
+      balance: 150_000,
+      remark: "ATM セブン銀行",
+    };
+
+    function clickAccountChip(name: string): void {
+      [...root.querySelectorAll<HTMLButtonElement>(".account-chip")]
+        .find((chip) => chip.querySelector(".chip-name")?.textContent === name)!
+        .click();
+    }
+
+    it("その口座の動きと分かった明細を出す(給与や引落が口座のログから消えない)", () => {
+      render(root, data({ snapshots: atm, transfers: [], statements: [withdrawal] }));
+
+      clickAccountChip("01: お財布");
+
+      expect(titles()).toStrictEqual(["01: お財布 → ATM セブン銀行"]);
+    });
+
+    it("ほかの口座の動きと分かった明細は出さない", () => {
+      render(root, data({ snapshots: atm, transfers: [], statements: [withdrawal] }));
+
+      clickAccountChip("02: 積立");
+
+      expect(titles()).toStrictEqual([]);
+    });
+
+    it("どの口座の動きか分からない明細は出さない", () => {
+      open();
+
+      clickAccountChip("01: お財布");
+
+      expect(titles().some((title) => title.includes("普通預金"))).toBe(false);
+    });
+  });
+
   it("口座別明細と対になった明細には、その口座の取引前と取引後の残高を出す", () => {
     const withdrawal = {
       entryNumber: "0001",
