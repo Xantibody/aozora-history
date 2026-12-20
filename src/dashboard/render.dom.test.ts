@@ -1305,23 +1305,22 @@ describe("renderDashboard", () => {
       );
     });
 
-    it("同期に失敗していたら、最終同期の代わりに失敗と時刻を出し、内容は指すと読める", () => {
+    it("同期に失敗していたら、最終同期の代わりに、どこで何が失敗したかを短く出す", () => {
       const failedAt = latestAt + DAY;
-      const message =
-        "R2への保存に失敗しました: HTTP 403 AccessDenied\nAPIトークンの権限を確認してください";
+      const syncFailure = {
+        at: failedAt,
+        summary: "R2への保存に失敗: APIトークンに権限がない",
+        detail: "PUT https://abc.r2.cloudflarestorage.com/b/k.json -> HTTP 403 AccessDenied",
+      };
       render(
         root,
-        data({
-          syncConfig: config,
-          lastSyncedAt: latestAt,
-          syncFailure: { at: failedAt, message },
-        }),
+        data({ syncConfig: config, lastSyncedAt: latestAt, syncFailure }),
         () => failedAt,
       );
 
-      const failed = root.querySelector<HTMLElement>(".freshness .sync-failed")!;
-      expect(failed.textContent).toBe(`同期失敗 ${shortDateTime(failedAt)}`);
-      expect(failed.title).toBe(message);
+      const failed = root.querySelector<HTMLElement>(".dashboard-header .sync-failed")!;
+      expect(failed.textContent).toBe(syncFailure.summary);
+      expect(failed.title).toBe(`同期失敗 ${shortDateTime(failedAt)} · 詳細は設定画面`);
       expect(root.querySelector(".freshness .last-synced")).toBeNull();
       expect(root.querySelector(".freshness .sync-ok")).toBeNull();
     });
@@ -1437,17 +1436,20 @@ describe("renderDashboard", () => {
       });
     });
 
-    it("同期に失敗していたら、失敗の時刻と内容を出す", () => {
+    it("同期に失敗していたら、時刻と要約に続けて、調べるための詳細を出す", () => {
       const failure = {
         at: Date.UTC(2026, 11, 20, 10, 30),
-        message:
-          "R2への保存に失敗しました: HTTP 403 AccessDenied\nAPIトークンの権限を確認してください",
+        summary: "R2への保存に失敗: APIトークンに権限がない",
+        detail: "PUT https://abc.r2.cloudflarestorage.com/b/k.json -> HTTP 403 AccessDenied",
       };
       render(root, data({ syncConfig: savedConfig, syncFailure: failure }));
       openSettings();
 
-      expect(root.querySelector(".sync .sync-status.sync-failure")!.textContent).toBe(
-        `同期失敗 ${shortDateTime(failure.at)}\n${failure.message}`,
+      expect(root.querySelector(".sync .sync-failure-summary")!.textContent).toBe(
+        `${shortDateTime(failure.at)} ${failure.summary}`,
+      );
+      expect(root.querySelector(".sync .sync-failure-detail")!.textContent).toBe(
+        `2026-12-20T10:30:00.000Z ${failure.detail}`,
       );
     });
 

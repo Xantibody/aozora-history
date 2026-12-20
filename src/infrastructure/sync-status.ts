@@ -11,8 +11,10 @@ export const SYNC_FAILURE_KEY = "syncFailure";
 /** 同期の失敗。次に同期できたら消える */
 export interface SyncFailure {
   at: number;
-  /** 何をして、R2が何と答え、何を確かめればよいか(複数行) */
-  message: string;
+  /** どこで失敗し、なぜできなかったか。画面に出す1行 */
+  summary: string;
+  /** 原因を調べるための記録。リクエストとR2の答え、またはスタック */
+  detail: string;
 }
 
 /** R2との同期の記録。台帳と違って端末ごとのもので、R2へは送らない */
@@ -40,8 +42,9 @@ export class SyncStatusStore {
     });
   }
 
-  public async markSyncFailed(message: string): Promise<void> {
-    await this.storage.set({ [SYNC_FAILURE_KEY]: { at: this.now(), message } });
+  public async markSyncFailed(failure: Omit<SyncFailure, "at">): Promise<void> {
+    const kept: SyncFailure = { at: this.now(), ...failure };
+    await this.storage.set({ [SYNC_FAILURE_KEY]: kept });
   }
 
   public async loadSyncFailure(): Promise<SyncFailure | null> {

@@ -1,81 +1,107 @@
 /**
- * R2(S3互換API)が返す失敗の読み方。HTTPの番号だけでは何を直せばよいかわからないので、
- * R2のエラー名と説明を添え、エラー名ごとに確かめる設定を示す
+ * R2(S3互換API)との同期の失敗。画面に出す要約と、原因を調べるための詳細に分ける。
+ * 要約は「どこで失敗し、なぜできなかったか」だけ。詳細はリクエストとR2の答えを
+ * そのまま並べた英語の1行で、読めばどこを直すかがわかるようにする
  */
+export class R2Error extends Error {
+  public readonly detail: string;
+
+  public constructor(summary: string, detail: string, options?: ErrorOptions) {
+    super(summary, options);
+    this.name = "R2Error";
+    this.detail = detail;
+  }
+}
 
 const OPERATIONS = { GET: "R2からの取得", PUT: "R2への保存" } as const;
 
 /** R2へのリクエストの種類 */
 export type R2Method = keyof typeof OPERATIONS;
 
-/** エラー名ごとに、利用者が確かめる設定 */
-const HINTS: Record<string, string> = {
-  Unauthorized: "アクセスキーIDとシークレットアクセスキーが正しいか確認してください",
-  InvalidAccessKeyId: "アクセスキーIDが正しいか確認してください",
-  SignatureDoesNotMatch: "シークレットアクセスキーが正しいか確認してください",
-  AccessDenied:
-    "APIトークンに、このバケットの「オブジェクトの読み取りと書き込み」権限があるか確認してください",
-  ExpiredRequest: "端末の時計が合っているか確認してください",
-  NoSuchBucket: "バケット名とアカウントIDが正しいか確認してください",
-  TooManyRequests: "書き込みが短い間に重なりました。少し待ってから同期してください",
+/** R2のエラー名ごとの、利用者向けの理由 */
+const REASONS: Record<string, string> = {
+  Unauthorized: "アクセスキーが無効",
+  InvalidAccessKeyId: "アクセスキーIDが無効",
+  SignatureDoesNotMatch: "シークレットアクセスキーが違う",
+  AccessDenied: "APIトークンに権限がない",
+  ExpiredRequest: "端末の時計がずれている",
+  NoSuchBucket: "バケットが見つからない",
+  TooManyRequests: "リクエストが多すぎる",
 };
 
 const SERVER_ERROR = 500;
+/** エラー名のない応答の本文を詳細に残す長さ。HTMLのエラーページで詳細を埋めない */
+const BODY_EXCERPT = 200;
 const CODE_PATTERN = /<Code>(?<code>[^<]*)<\/Code>/u;
 const MESSAGE_PATTERN = /<Message>(?<message>[^<]*)<\/Message>/u;
 
-function hintOf(code: string | undefined, status: number): string | undefined {
-  if (code !== undefined && Object.hasOwn(HINTS, code)) {
-    return HINTS[code];
-  }
-  return status >= SERVER_ERROR ? "R2側の障害です。少し待ってから同期してください" : undefined;
+function failed(method: R2Method, reason: string): string {
+  return `${OPERATIONS[method]}に失敗: ${reason}`;
 }
 
-/** R2に届かなかった。fetchは応答を返さずに失敗し、原因は理由の文字列にしか残らない */
-export function r2ConnectionError(method: R2Method, cause: unknown): Error {
-  const reason = cause instanceof Error ? cause.message : String(cause);
-  const lines = [
-    `${OPERATIONS[method]}に失敗しました: R2に接続できませんでした (${reason})`,
-    "ネットワークにつながっているか、アカウントIDが正しいか、拡張機能に *.r2.cloudflarestorage.com へのアクセスが許可されているか確認してください",
-  ];
-  return new Error(lines.join("\n"), { cause });
+/** 詳細に残す例外。Firefoxのfetchは理由を名前と文言にしか残さない */
+export function describeCause(cause: unknown): string {
+  return cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause);
+}
+
+function reasonOf(code: string | undefined, status: number): string {
+  if (code !== undefined && Object.hasOwn(REASONS, code)) {
+    return REASONS[code];
+  }
+  return status >= SERVER_ERROR ? "R2側の障害" : `HTTP ${status}`;
+}
+
+/** R2に届かなかった。fetchが応答を返さずに失敗した */
+export function r2ConnectionError(method: R2Method, url: string, cause: unknown): R2Error {
+  return new R2Error(
+    failed(method, "R2に接続できない"),
+    `${method} ${url} -> no response (${describeCause(cause)})`,
+    { cause },
+  );
 }
 
 /** R2から読めたが、置かれているファイルが台帳の形をしていない */
-export function r2LedgerError(objectKey: string, cause: unknown): Error {
-  const reason = cause instanceof Error ? cause.message : String(cause);
-  const lines = [
-    `${OPERATIONS.GET}に失敗しました: 置かれているファイルを台帳として読めません (${reason})`,
-    `オブジェクトキー「${objectKey}」に、台帳以外のファイルが置かれていないか確認してください`,
-  ];
-  return new Error(lines.join("\n"), { cause });
+export function r2LedgerError(url: string, cause: unknown): R2Error {
+  return new R2Error(
+    failed("GET", "台帳として読めない"),
+    `GET ${url} -> HTTP 200, not a ledger (${describeCause(cause)})`,
+    { cause },
+  );
 }
 
 /**
- * 書き込みが412で断られ続けた。bases は毎回のもとにした版。
+ * 書き込みが412で断られ続けた。preconditions は毎回の書き込みの条件。
  * 同じ版を読み続けたなら読み込みが古く、版が変わり続けたなら本当に他の端末が書いている
  */
-export function r2ConflictError(bases: string[]): Error {
-  const sameEveryTime = new Set(bases).size === 1;
-  const lines = [
-    `${OPERATIONS.PUT}に失敗しました: もとにした版がR2の今の版と違い、${bases.length}回とも断られました (HTTP 412)`,
-    `もとにした版: ${bases.join(" → ")}`,
-    sameEveryTime
-      ? "毎回同じ版を読んでいるのに断られているので、読み込みがR2の今の版を返していません。ブラウザのキャッシュを消してから同期してください"
-      : "読むたびに版が変わっているので、他の端末が書き込み続けています。少し待ってから同期してください",
-  ];
-  return new Error(lines.join("\n"));
+export function r2ConflictError(url: string, preconditions: string[]): R2Error {
+  const sameEveryTime = new Set(preconditions).size === 1;
+  const attempts = `PUT ${url} -> HTTP 412 on ${preconditions.length} attempts (${preconditions.join(", ")})`;
+  return sameEveryTime
+    ? new R2Error(
+        failed("PUT", "読み込みが古い版のまま"),
+        `${attempts}; the same ETag every attempt: GET is returning a stale version`,
+      )
+    : new R2Error(
+        failed("PUT", "他端末の書き込みと重なり続けた"),
+        `${attempts}; the ETag changed between attempts: another writer is updating the object`,
+      );
 }
 
-/** R2が失敗を返した。body はR2のエラー応答(XML)。XMLでなければHTTPの番号だけを出す */
-export function r2ResponseError(method: R2Method, status: number, body: string): Error {
+/** R2が失敗を返した。body はR2のエラー応答(XML)。XMLでなければ本文の頭を詳細に残す */
+export function r2ResponseError(
+  method: R2Method,
+  url: string,
+  response: { status: number; body: string },
+): R2Error {
+  const { status, body } = response;
   const code = CODE_PATTERN.exec(body)?.groups?.code;
   const message = MESSAGE_PATTERN.exec(body)?.groups?.message;
-  const hint = hintOf(code, status);
-  const lines = [
-    `${OPERATIONS[method]}に失敗しました: HTTP ${[status, code].filter(Boolean).join(" ")}`,
-    message === undefined ? undefined : `R2の説明: ${message}`,
-    hint,
-  ];
-  return new Error(lines.filter((line) => line !== undefined).join("\n"));
+  const answer = [`HTTP ${status}`, code].filter(Boolean).join(" ");
+  let detail = `${method} ${url} -> ${answer}`;
+  if (message !== undefined) {
+    detail += `: ${message}`;
+  } else if (code === undefined && body !== "") {
+    detail += `; body: ${body.slice(0, BODY_EXCERPT)}`;
+  }
+  return new R2Error(failed(method, reasonOf(code, status)), detail);
 }

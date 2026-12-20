@@ -67,6 +67,8 @@ function fakeFetch(responses: FakeResponse[]): {
 const unreachable: FetchLike = () =>
   Promise.reject(new TypeError("NetworkError when attempting to fetch resource."));
 
+const OBJECT_URL = "https://abc123.r2.cloudflarestorage.com/aozora/aozora-history.json";
+
 function client(fetchFn: FetchLike): R2Client {
   return new R2Client(config, fetchFn, () => new Date(Date.UTC(2026, 6, 10)));
 }
@@ -104,58 +106,60 @@ describe("R2Client", () => {
     await expect(client(fetchFn).download()).resolves.toBeNull();
   });
 
-  it("R2に断られたら、R2のエラー名と説明、確かめる設定を出す", async () => {
+  it("R2に断られたら、失敗した操作と理由を短く言い、詳細にリクエストとR2の答えを残す", async () => {
     const body =
       '<?xml version="1.0" encoding="UTF-8"?><Error><Code>SignatureDoesNotMatch</Code>' +
       "<Message>The request signature does not match.</Message></Error>";
     const { fetchFn } = fakeFetch([{ status: 403, body }]);
 
-    await expect(client(fetchFn).download()).rejects.toThrow(
-      [
-        "R2からの取得に失敗しました: HTTP 403 SignatureDoesNotMatch",
-        "R2の説明: The request signature does not match.",
-        "シークレットアクセスキーが正しいか確認してください",
-      ].join("\n"),
-    );
+    await expect(client(fetchFn).download()).rejects.toMatchObject({
+      message: "R2からの取得に失敗: シークレットアクセスキーが違う",
+      detail: `GET ${OBJECT_URL} -> HTTP 403 SignatureDoesNotMatch: The request signature does not match.`,
+    });
   });
 
-  it("R2に届かなかったら、接続の失敗として確かめることを出す", async () => {
-    await expect(client(unreachable).upload(remoteLedger, null)).rejects.toThrow(
-      [
-        "R2への保存に失敗しました: R2に接続できませんでした (NetworkError when attempting to fetch resource.)",
-        "ネットワークにつながっているか、アカウントIDが正しいか、拡張機能に *.r2.cloudflarestorage.com へのアクセスが許可されているか確認してください",
-      ].join("\n"),
-    );
+  it("R2側の障害なら、その旨を短く言う", async () => {
+    const { fetchFn } = fakeFetch([{ status: 503 }]);
+
+    await expect(client(fetchFn).upload(remoteLedger, null)).rejects.toMatchObject({
+      message: "R2への保存に失敗: R2側の障害",
+      detail: `PUT ${OBJECT_URL} -> HTTP 503`,
+    });
   });
 
-  it("その他のエラーは例外にする", async () => {
-    const { fetchFn } = fakeFetch([{ status: 403 }]);
+  it("エラー名のない応答なら、HTTPの番号を言い、詳細に応答の本文を残す", async () => {
+    const { fetchFn } = fakeFetch([{ status: 400, body: "Bad Request" }]);
 
-    await expect(client(fetchFn).download()).rejects.toThrow("403");
+    await expect(client(fetchFn).download()).rejects.toMatchObject({
+      message: "R2からの取得に失敗: HTTP 400",
+      detail: `GET ${OBJECT_URL} -> HTTP 400; body: Bad Request`,
+    });
+  });
+
+  it("R2に届かなかったら、接続できないと言い、詳細にfetchの失敗を残す", async () => {
+    await expect(client(unreachable).upload(remoteLedger, null)).rejects.toMatchObject({
+      message: "R2への保存に失敗: R2に接続できない",
+      detail: `PUT ${OBJECT_URL} -> no response (TypeError: NetworkError when attempting to fetch resource.)`,
+    });
   });
 
   it("台帳の形式でないデータはローカルを壊さないようエラーにする", async () => {
     const wrongObject = { snapshots: "not an array" };
     const { fetchFn } = fakeFetch([{ status: 200, body: JSON.stringify(wrongObject) }]);
 
-    await expect(client(fetchFn).download()).rejects.toThrow("形式が正しくありません");
+    await expect(client(fetchFn).download()).rejects.toMatchObject({
+      message: "R2からの取得に失敗: 台帳として読めない",
+      detail: expect.stringContaining("形式が正しくありません") as string,
+    });
   });
 
-  it("台帳として読めないファイルなら、どのキーのファイルかを添えて出す", async () => {
+  it("JSONでないファイルなら、台帳として読めないと言い、詳細に読めなかった理由を残す", async () => {
     const { fetchFn } = fakeFetch([{ status: 200, body: "<html>error page</html>" }]);
 
-    await expect(client(fetchFn).download()).rejects.toThrow(
-      [
-        "R2からの取得に失敗しました: 置かれているファイルを台帳として読めません (JSONとして読み込めませんでした)",
-        "オブジェクトキー「aozora-history.json」に、台帳以外のファイルが置かれていないか確認してください",
-      ].join("\n"),
-    );
-  });
-
-  it("JSONでないデータはエラーにする", async () => {
-    const { fetchFn } = fakeFetch([{ status: 200, body: "<html>error page</html>" }]);
-
-    await expect(client(fetchFn).download()).rejects.toThrow("JSONとして読み込めませんでした");
+    await expect(client(fetchFn).download()).rejects.toMatchObject({
+      message: "R2からの取得に失敗: 台帳として読めない",
+      detail: `GET ${OBJECT_URL} -> HTTP 200, not a ledger (Error: JSONとして読み込めませんでした)`,
+    });
   });
 
   it("アップロードはJSONボディをPUTする", async () => {

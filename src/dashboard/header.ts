@@ -41,14 +41,10 @@ function failedMark(): HTMLElement {
 
 type SyncFailure = NonNullable<RenderContext["data"]["syncFailure"]>;
 
-/** 同期の失敗。ヘッダーには時刻だけを出し、内容は指したときと設定画面で読む */
+/** 同期の失敗。ヘッダーにはどこで何が失敗したかだけを出し、詳細は設定画面で読む */
 function syncFailedEl(failure: SyncFailure): HTMLElement {
-  const node = el(
-    "span",
-    `sync-failed font-medium ${WARNING}`,
-    `同期失敗 ${formatShortDateTime(failure.at)}`,
-  );
-  node.title = failure.message;
+  const node = el("span", `sync-failed font-medium ${WARNING}`, failure.summary);
+  node.title = `同期失敗 ${formatShortDateTime(failure.at)} · 詳細は設定画面`;
   return node;
 }
 

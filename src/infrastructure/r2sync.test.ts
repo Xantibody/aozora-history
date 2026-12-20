@@ -140,6 +140,20 @@ function fakeStorage(): StorageArea {
   };
 }
 
+const OBJECT_URL = "https://abc123.r2.cloudflarestorage.com/aozora/aozora-history.json";
+
+function headersGone(): string | null {
+  throw new TypeError("headers are gone");
+}
+
+/** R2は未作成で、書き込みの応答を読むと壊れているfetch。R2のエラーでない失敗を起こす */
+const headersGoneOnWrite: FetchLike = (_url, init) => {
+  if (init.method === "GET") {
+    return Promise.resolve(toResponse({ status: 404 }));
+  }
+  return Promise.resolve({ ...toResponse({ status: 200 }), headers: { get: headersGone } });
+};
+
 function client(fetchFn: FetchLike): R2Client {
   return new R2Client(config, fetchFn, () => new Date(Date.UTC(2026, 6, 10)));
 }
@@ -238,13 +252,13 @@ describe("syncWithR2", () => {
     ];
     const { fetchFn, requests } = fakeFetch([...conflicted, ...conflicted, ...conflicted]);
 
-    await expect(syncWithR2(store, client(fetchFn))).rejects.toThrow(
-      [
-        "R2への保存に失敗しました: もとにした版がR2の今の版と違い、3回とも断られました (HTTP 412)",
-        'もとにした版: "v1" → "v1" → "v1"',
-        "毎回同じ版を読んでいるのに断られているので、読み込みがR2の今の版を返していません。ブラウザのキャッシュを消してから同期してください",
-      ].join("\n"),
-    );
+    await expect(syncWithR2(store, client(fetchFn))).rejects.toMatchObject({
+      message: "R2への保存に失敗: 読み込みが古い版のまま",
+      detail:
+        `PUT ${OBJECT_URL} -> HTTP 412 on 3 attempts ` +
+        '(If-Match: "v1", If-Match: "v1", If-Match: "v1"); ' +
+        "the same ETag every attempt: GET is returning a stale version",
+    });
     expect(requests).toHaveLength(6);
     await expect(store.syncStatus.loadLastSyncedAt()).resolves.toBeNull();
   });
@@ -267,28 +281,52 @@ describe("syncWithR2", () => {
       ...readThenRefused('"v3"'),
     ]);
 
-    await expect(syncWithR2(store, client(fetchFn))).rejects.toThrow(
-      [
-        'もとにした版: "v1" → "v2" → "v3"',
-        "読むたびに版が変わっているので、他の端末が書き込み続けています。少し待ってから同期してください",
-      ].join("\n"),
-    );
+    await expect(syncWithR2(store, client(fetchFn))).rejects.toMatchObject({
+      message: "R2への保存に失敗: 他端末の書き込みと重なり続けた",
+      detail:
+        `PUT ${OBJECT_URL} -> HTTP 412 on 3 attempts ` +
+        '(If-Match: "v1", If-Match: "v2", If-Match: "v3"); ' +
+        "the ETag changed between attempts: another writer is updating the object",
+    });
   });
 
-  it("同期に失敗したら、画面に出せるよう失敗の時刻と内容を残す", async () => {
+  it("R2が未作成のまま断られ続けたら、詳細には未作成を条件に書いたと残す", async () => {
+    const store = new HistoryStore(fakeStorage());
+    const absentThenRefused: FakeResponse[] = [{ status: 404 }, { status: 412 }];
+    const { fetchFn } = fakeFetch([
+      ...absentThenRefused,
+      ...absentThenRefused,
+      ...absentThenRefused,
+    ]);
+
+    await expect(syncWithR2(store, client(fetchFn))).rejects.toMatchObject({
+      detail: expect.stringContaining(
+        "(If-None-Match: *, If-None-Match: *, If-None-Match: *)",
+      ) as string,
+    });
+  });
+
+  it("同期に失敗したら、画面に出せるよう失敗の時刻と要約、詳細を残す", async () => {
     const store = new HistoryStore(fakeStorage(), () => 777);
     const { fetchFn } = fakeFetch([
       { status: 403, body: "<Error><Code>AccessDenied</Code></Error>" },
     ]);
 
-    await expect(syncWithR2(store, client(fetchFn))).rejects.toThrow("AccessDenied");
+    await expect(syncWithR2(store, client(fetchFn))).rejects.toThrow("APIトークンに権限がない");
     await expect(store.syncStatus.loadSyncFailure()).resolves.toStrictEqual({
       at: 777,
-      message: [
-        "R2からの取得に失敗しました: HTTP 403 AccessDenied",
-        "APIトークンに、このバケットの「オブジェクトの読み取りと書き込み」権限があるか確認してください",
-      ].join("\n"),
+      summary: "R2からの取得に失敗: APIトークンに権限がない",
+      detail: `GET ${OBJECT_URL} -> HTTP 403 AccessDenied`,
     });
+  });
+
+  it("R2のエラーでない失敗も、予期しないエラーとして詳細に名前と内容を残す", async () => {
+    const store = new HistoryStore(fakeStorage(), () => 777);
+
+    await expect(syncWithR2(store, client(headersGoneOnWrite))).rejects.toThrow("headers are gone");
+    const failure = await store.syncStatus.loadSyncFailure();
+    expect(failure?.summary).toBe("同期に失敗: 予期しないエラー");
+    expect(failure?.detail).toMatch(/^TypeError: headers are gone/u);
   });
 
   it("同期が完了したら最終同期時刻を記録する", async () => {
@@ -304,7 +342,7 @@ describe("syncWithR2", () => {
     const store = new HistoryStore(fakeStorage(), () => 777);
     const { fetchFn } = fakeFetch([{ status: 404 }, { status: 500 }]);
 
-    await expect(syncWithR2(store, client(fetchFn))).rejects.toThrow("R2への保存に失敗しました");
+    await expect(syncWithR2(store, client(fetchFn))).rejects.toThrow("R2への保存に失敗");
     await expect(store.syncStatus.loadLastSyncedAt()).resolves.toBeNull();
   });
 
@@ -392,9 +430,10 @@ describe("pushToR2", () => {
     await store.recordTransfer(localTransfer);
     const { fetchFn } = fakeFetch([{ status: 500 }]);
 
-    await expect(pushToR2(store, client(fetchFn))).rejects.toThrow("HTTP 500");
+    await expect(pushToR2(store, client(fetchFn))).rejects.toThrow("R2側の障害");
     await expect(store.syncStatus.loadSyncFailure()).resolves.toMatchObject({
-      message: "R2への保存に失敗しました: HTTP 500\nR2側の障害です。少し待ってから同期してください",
+      summary: "R2への保存に失敗: R2側の障害",
+      detail: `PUT ${OBJECT_URL} -> HTTP 500`,
     });
   });
 

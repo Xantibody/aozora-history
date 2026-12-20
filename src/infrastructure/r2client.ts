@@ -89,6 +89,14 @@ function preconditionOf(base: BaseVersion | null): Record<string, string> {
 /** 書き込みの元にしたR2の版 */
 export type BaseVersion = Pick<RemoteLedger, "etag">;
 
+/** 失敗の詳細に残す、書き込みの条件。preconditionOf が付けるヘッダーと同じもの */
+export function describePrecondition(base: BaseVersion | null): string {
+  if (base === null) {
+    return "If-None-Match: *";
+  }
+  return base.etag === null ? "no precondition" : `If-Match: ${base.etag}`;
+}
+
 /**
  * etag: 書けた。書いた版(応答から取れなければnull)
  * conflict: R2が読んだ版から変わっていたため、書かなかった
@@ -119,10 +127,15 @@ export class R2Client {
     return `${accountId}/${bucket}/${objectKey}`;
   }
 
+  /** 台帳のオブジェクトのURL */
+  public get url(): string {
+    const { accountId, bucket, objectKey } = this.config;
+    return `https://${accountId}.r2.cloudflarestorage.com/${bucket}/${objectKey}`;
+  }
+
   private async request(method: R2Method, options: RequestOptions = {}): Promise<FetchResponse> {
     const { body, headers: extraHeaders } = options;
-    const { accountId, bucket, objectKey } = this.config;
-    const url = new URL(`https://${accountId}.r2.cloudflarestorage.com/${bucket}/${objectKey}`);
+    const url = new URL(this.url);
     const payloadHash = await sha256Hex(body ?? "");
     const headers = await signRequest({
       method,
@@ -145,7 +158,7 @@ export class R2Client {
       // 印の付く前にキャッシュされた応答が残る
       return await this.fetchFn(url.toString(), { method, headers, body, cache: "no-store" });
     } catch (error) {
-      throw r2ConnectionError(method, error);
+      throw r2ConnectionError(method, this.url, error);
     }
   }
 
@@ -156,7 +169,7 @@ export class R2Client {
       return null;
     }
     if (!res.ok) {
-      throw r2ResponseError("GET", res.status, await res.text());
+      throw r2ResponseError("GET", this.url, { status: res.status, body: await res.text() });
     }
     const text = await res.text();
     try {
@@ -164,7 +177,7 @@ export class R2Client {
       // マージ経由でローカルの記録を壊さないよう検証してから取り込む
       return { data: parseLedgerJson(text), etag: res.headers.get("etag") };
     } catch (error) {
-      throw r2LedgerError(this.config.objectKey, error);
+      throw r2LedgerError(this.url, error);
     }
   }
 
@@ -179,7 +192,7 @@ export class R2Client {
       return "conflict";
     }
     if (!res.ok) {
-      throw r2ResponseError("PUT", res.status, await res.text());
+      throw r2ResponseError("PUT", this.url, { status: res.status, body: await res.text() });
     }
     return { etag: res.headers.get("etag") };
   }

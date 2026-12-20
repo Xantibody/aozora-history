@@ -246,17 +246,36 @@ function connectionDetails(ctx: RenderContext): HTMLElement {
   return details;
 }
 
+type SyncFailure = NonNullable<RenderContext["data"]["syncFailure"]>;
+
+/**
+ * 同期の失敗。要約の下に、原因を調べるための詳細をそのまま出す。
+ * 詳細は写してそのまま渡せるよう、時刻も機械的な形で添え、押せば全体が選べる
+ */
+function failureBlock(failure: SyncFailure): HTMLElement {
+  const block = el("div", "sync-failure mt-3 flex flex-col gap-1");
+  block.append(
+    el(
+      "p",
+      `sync-failure-summary text-sm ${WARNING}`,
+      `${formatShortDateTime(failure.at)} ${failure.summary}`,
+    ),
+    el(
+      "pre",
+      `sync-failure-detail font-mono text-[11px] break-all whitespace-pre-wrap select-all ${INK_SOFT}`,
+      `${new Date(failure.at).toISOString()} ${failure.detail}`,
+    ),
+  );
+  return block;
+}
+
 /** 結果の表示。押した操作の結果を先に出し、なければ残っている同期の失敗を出す */
 function syncMessage(ctx: RenderContext): HTMLElement {
   const failure = ctx.data.syncFailure;
   if (ctx.state.syncStatus !== "" || failure === null) {
     return el("p", `sync-status min-h-[1.2em] whitespace-pre-line ${MUTED}`, ctx.state.syncStatus);
   }
-  return el(
-    "p",
-    `sync-status sync-failure text-sm whitespace-pre-line ${WARNING}`,
-    `同期失敗 ${formatShortDateTime(failure.at)}\n${failure.message}`,
-  );
+  return failureBlock(failure);
 }
 
 export function syncSection(ctx: RenderContext): HTMLElement {

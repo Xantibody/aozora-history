@@ -1,8 +1,9 @@
 import type { R2Client, RemoteLedger, UploadResult } from "./r2client.ts";
+import { R2Error, describeCause, r2ConflictError } from "./r2error.ts";
 import type { HistoryStore } from "./storage.ts";
 import type { LedgerData } from "../domain/merge.ts";
+import { describePrecondition } from "./r2client.ts";
 import { mergeLedgers } from "../domain/merge.ts";
-import { r2ConflictError } from "./r2error.ts";
 import { sha256Hex } from "./sigv4.ts";
 
 /** 最後に同期したR2の版と、そのときの台帳の内容 */
@@ -61,11 +62,6 @@ async function finishSync(
 /** R2が読んだ版から変わり続けたときに諦めるまでの試行回数 */
 const MAX_SYNC_ATTEMPTS = 3;
 
-/** 書き込みのもとにした版の呼び名。未作成ならIf-None-Matchで書いている */
-function baseLabel(remote: RemoteLedger | null): string {
-  return remote === null ? "未作成" : (remote.etag ?? "不明");
-}
-
 /** R2を読み、ローカルとマージする */
 async function readAndMerge(store: HistoryStore, client: R2Client): Promise<SyncSides> {
   const local = await store.loadLedger();
@@ -79,14 +75,14 @@ async function readAndMerge(store: HistoryStore, client: R2Client): Promise<Sync
 async function syncAttempt(
   store: HistoryStore,
   client: R2Client,
-  bases: string[],
+  preconditions: string[],
 ): Promise<LedgerData> {
   const sides = await readAndMerge(store, client);
   const result = await writeBack(store, client, sides);
   if (result === "conflict") {
-    const tried = [...bases, baseLabel(sides.remote)];
+    const tried = [...preconditions, describePrecondition(sides.remote)];
     if (tried.length >= MAX_SYNC_ATTEMPTS) {
-      throw r2ConflictError(tried);
+      throw r2ConflictError(client.url, tried);
     }
     // R2の今の版を読み直してマージし直す。ローカルへ書いた分は和集合なので次の回でも残る
     return syncAttempt(store, client, tried);
@@ -95,12 +91,21 @@ async function syncAttempt(
   return sides.merged;
 }
 
+/** 画面に出す要約と、調べるための詳細。R2の失敗でなければ、どこで起きたかをスタックに頼る */
+function failureOf(error: unknown): { summary: string; detail: string } {
+  if (error instanceof R2Error) {
+    return { summary: error.message, detail: error.detail };
+  }
+  const stack = error instanceof Error && error.stack !== undefined ? `\n${error.stack}` : "";
+  return { summary: "同期に失敗: 予期しないエラー", detail: `${describeCause(error)}${stack}` };
+}
+
 /**
  * 失敗を残す。backgroundの自動同期とダッシュボードを開いたときの同期は呼び出し元に
  * 画面がなく、残さなければ失敗に誰も気づけない
  */
 async function keepFailure(store: HistoryStore, error: unknown): Promise<void> {
-  await store.syncStatus.markSyncFailed(error instanceof Error ? error.message : String(error));
+  await store.syncStatus.markSyncFailed(failureOf(error));
 }
 
 /** ローカルとR2をマージし、両方へ書き戻す */
