@@ -422,6 +422,28 @@ describe("logEntries", () => {
     });
   });
 
+  it("代表口座の明細だけでも、残高記録をはさむ同じ日・同じ額の2件をそれぞれの区間に当てる", () => {
+    // 記録の合計(=代表口座の残高)と明細の取引後の残高を比べると、1件目は昼の記録より前、
+    // 2件目は後に済んだと分かる。日付だけではどちらの明細もどちらの区間にも入りうる
+    const split: BalanceSnapshot[] = [
+      { takenAt: new Date(2026, 6, 16, 9, 0).getTime(), balance: 100_000 },
+      { takenAt: new Date(2026, 6, 16, 12, 0).getTime(), balance: 80_000 },
+      { takenAt: new Date(2026, 6, 16, 21, 0).getTime(), balance: 60_000 },
+    ].map(({ takenAt, balance }) => ({
+      takenAt,
+      updatedAt: null,
+      accounts: [{ id: "133331", name: "01: お財布", balance }],
+    }));
+    const statements = [
+      { ...atmWithdrawal, balance: 80_000 },
+      { ...atmWithdrawal, entryNumber: "0002", balance: 60_000 },
+    ];
+
+    const log = logEntries({ snapshots: split, transfers: [], statements, placeAt: endOfDay });
+
+    expect(kinds(log)).toStrictEqual(["statement", "statement"]);
+  });
+
   it("残高変動で説明できない明細は残す(取り込みの穴を隠さない)", () => {
     // 残高が動いていない日の明細。畳むと記録から消える
     const unexplained: StatementEntry = {
