@@ -246,7 +246,7 @@ describe("syncWithR2", () => {
       ].join("\n"),
     );
     expect(requests).toHaveLength(6);
-    await expect(store.loadLastSyncedAt()).resolves.toBeNull();
+    await expect(store.syncStatus.loadLastSyncedAt()).resolves.toBeNull();
   });
 
   it("読むたびに版が変わっては断られることが続いたら、他の端末が書き込み続けていると出す", async () => {
@@ -281,7 +281,7 @@ describe("syncWithR2", () => {
 
     await syncWithR2(store, client(fetchFn));
 
-    await expect(store.loadLastSyncedAt()).resolves.toBe(777);
+    await expect(store.syncStatus.loadLastSyncedAt()).resolves.toBe(777);
   });
 
   it("アップロードに失敗したら最終同期時刻は記録しない", async () => {
@@ -289,7 +289,7 @@ describe("syncWithR2", () => {
     const { fetchFn } = fakeFetch([{ status: 404 }, { status: 500 }]);
 
     await expect(syncWithR2(store, client(fetchFn))).rejects.toThrow("R2への保存に失敗しました");
-    await expect(store.loadLastSyncedAt()).resolves.toBeNull();
+    await expect(store.syncStatus.loadLastSyncedAt()).resolves.toBeNull();
   });
 
   it("リモートが未作成ならローカルの内容をそのままアップロードする", async () => {
@@ -479,6 +479,6 @@ describe("pushToR2", () => {
 
     await pushToR2(store, client(fakeFetch([{ status: 200, etag: '"v2"' }]).fetchFn));
 
-    await expect(store.loadLastSyncedAt()).resolves.not.toBeNull();
+    await expect(store.syncStatus.loadLastSyncedAt()).resolves.not.toBeNull();
   });
 });

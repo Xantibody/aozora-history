@@ -47,7 +47,7 @@ async function loadDashboardData(store: HistoryStore): Promise<DashboardData> {
     store.loadComments(),
     store.loadDeletions(),
     store.loadSyncConfig(),
-    store.loadLastSyncedAt(),
+    store.syncStatus.loadLastSyncedAt(),
     store.loadDebugMode(),
     store.loadTheme(),
     store.loadLastCollect(),
@@ -205,7 +205,7 @@ async function loadStoredState(store: HistoryStore): Promise<StoredState> {
       store.loadAutoTransfers(),
       store.loadRegularTransfers(),
       store.loadTranMapping(),
-      store.loadLastSyncedAt(),
+      store.syncStatus.loadLastSyncedAt(),
       store.loadLastCollect(),
     ]);
   return { ledger, autoTransfers, regularTransfers, tranMapping, syncedAt, lastCollect };

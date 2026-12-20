@@ -53,7 +53,7 @@ async function finishSync(
   client: R2Client,
   { data, etag }: RemoteLedger,
 ): Promise<void> {
-  await store.markSynced(
+  await store.syncStatus.markSynced(
     etag === null ? null : { target: client.target, etag, digest: await digestOf(data) },
   );
 }
@@ -126,7 +126,7 @@ async function pushOverVersion(
 // AIDEV-NOTE: ローカルは和集合のマージと削除のtombstoneでしか変わらず、同期した内容を
 // 失わない。これが崩れる書き換え(マージせずに台帳を差し替える等)を足すと、R2の記録を消す
 export async function pushToR2(store: HistoryStore, client: R2Client): Promise<LedgerData> {
-  const version = await store.loadSyncedVersion();
+  const version = await store.syncStatus.loadSyncedVersion();
   const pushed =
     version?.target === client.target ? await pushOverVersion(store, client, version) : null;
   return pushed ?? syncWithR2(store, client);
