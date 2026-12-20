@@ -41,9 +41,21 @@ function failedMark(): HTMLElement {
 
 type SyncFailure = NonNullable<RenderContext["data"]["syncFailure"]>;
 
-/** 同期の失敗。ヘッダーにはどこで何が失敗したかだけを出し、詳細は設定画面で読む */
+/** 出す同期の失敗。同期をやめた端末に、やめる前の失敗を出し続けない */
+function currentFailure(ctx: RenderContext): SyncFailure | null {
+  return ctx.data.syncConfig === null ? null : ctx.data.syncFailure;
+}
+
+/**
+ * 同期の失敗。ヘッダーにはどこで何が失敗したかだけを出し、詳細は設定画面で読む。
+ * 記録の鮮度とは別に出す。記録が古いときや、まだないときこそ、取り込めない理由が要る
+ */
 function syncFailedEl(failure: SyncFailure): HTMLElement {
-  const node = el("span", `sync-failed font-medium ${WARNING}`, failure.summary);
+  const node = el(
+    "span",
+    `sync-failed inline-flex items-center gap-1.5 text-[11.5px] font-medium ${WARNING}`,
+  );
+  node.append(failedMark(), failure.summary);
   node.title = `同期失敗 ${formatShortDateTime(failure.at)} · 詳細は設定画面`;
   return node;
 }
@@ -56,20 +68,20 @@ function lastSyncedEl(lastSyncedAt: number | null): HTMLElement {
   );
 }
 
+/** 失敗しているあいだは、同期できている印と最終同期は出さない。失敗の表示が代わりになる */
 function freshnessParts(ctx: RenderContext, latest: number): HTMLElement[] {
-  // 同期をやめた端末に、やめる前の失敗を出し続けない
-  const failure = ctx.data.syncConfig === null ? null : ctx.data.syncFailure;
+  const failed = currentFailure(ctx) !== null;
   const parts = [
-    failure === null ? syncMark() : failedMark(),
+    ...(failed ? [] : [syncMark()]),
     el("span", "latest-record max-sm:hidden", `最終記録 ${formatShortDateTime(latest)}`),
   ];
-  if (ctx.data.syncConfig === null) {
+  if (ctx.data.syncConfig === null || failed) {
     return parts;
   }
   return [
     ...parts,
     el("span", "freshness-separator max-sm:hidden", " · "),
-    failure === null ? lastSyncedEl(ctx.data.lastSyncedAt) : syncFailedEl(failure),
+    lastSyncedEl(ctx.data.lastSyncedAt),
   ];
 }
 
@@ -225,6 +237,10 @@ function headerStatus(ctx: RenderContext, latest: number | null): HTMLElement {
   // 狭い幅では鮮度が1行を占めるので、設定は下部バーに任せて歯車を出さない
   if (latest !== null) {
     side.append(freshness(ctx, latest));
+  }
+  const failure = currentFailure(ctx);
+  if (failure !== null) {
+    side.append(syncFailedEl(failure));
   }
   side.append(searchButton(ctx), themeButton(ctx), settingsButton(ctx));
   return side;

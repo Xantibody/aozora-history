@@ -1325,6 +1325,39 @@ describe("renderDashboard", () => {
       expect(root.querySelector(".freshness .sync-ok")).toBeNull();
     });
 
+    describe("同期の失敗は、記録の新しさによらず出す", () => {
+      const syncFailure = {
+        at: latestAt,
+        summary: "R2からの取得に失敗: R2に接続できない",
+        detail: "GET https://abc.r2.cloudflarestorage.com/b/k.json -> no response (TypeError)",
+      };
+
+      // 記録が止まっているときほど、他端末の記録を取り込めていないことを知りたい
+      it("7日以上記録が増えていなくても、警告と並べて出す", () => {
+        render(root, data({ syncConfig: config, syncFailure }), () => latestAt + 8 * DAY);
+
+        expect(root.querySelector(".freshness .stale-warning")).not.toBeNull();
+        expect(root.querySelector(".dashboard-header .sync-failed")!.textContent).toBe(
+          syncFailure.summary,
+        );
+      });
+
+      // 新しい端末の最初の同期が失敗すると、記録は1件もない
+      it("記録がまだなくても出す", () => {
+        render(root, data({ snapshots: [], transfers: [], syncConfig: config, syncFailure }));
+
+        expect(root.querySelector(".dashboard-header .sync-failed")!.textContent).toBe(
+          syncFailure.summary,
+        );
+      });
+
+      it("同期をやめた端末には、やめる前の失敗を出さない", () => {
+        render(root, data({ snapshots: [], transfers: [], syncFailure }));
+
+        expect(root.querySelector(".dashboard-header .sync-failed")).toBeNull();
+      });
+    });
+
     it("同期設定はあるがまだ同期していなければその旨を表示する", () => {
       render(root, data({ syncConfig: config }), () => latestAt);
 
