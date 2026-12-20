@@ -1,5 +1,7 @@
+import { r2ConnectionError, r2LedgerError, r2ResponseError } from "./r2error.ts";
 import { sha256Hex, signRequest } from "./sigv4.ts";
 import type { LedgerData } from "../domain/merge.ts";
+import type { R2Method } from "./r2error.ts";
 import { parseLedgerJson } from "../domain/serialization.ts";
 
 export interface SyncConfig {
@@ -89,7 +91,7 @@ export type BaseVersion = Pick<RemoteLedger, "etag">;
 
 /**
  * etag: 書けた。書いた版(応答から取れなければnull)
- * conflict: 読んだ版の後に他端末が書いていたため、書かなかった
+ * conflict: R2が読んだ版から変わっていたため、書かなかった
  */
 export type UploadResult = { etag: string | null } | "conflict";
 
@@ -117,7 +119,7 @@ export class R2Client {
     return `${accountId}/${bucket}/${objectKey}`;
   }
 
-  private async request(method: string, options: RequestOptions = {}): Promise<FetchResponse> {
+  private async request(method: R2Method, options: RequestOptions = {}): Promise<FetchResponse> {
     const { body, headers: extraHeaders } = options;
     const { accountId, bucket, objectKey } = this.config;
     const url = new URL(`https://${accountId}.r2.cloudflarestorage.com/${bucket}/${objectKey}`);
@@ -137,10 +139,14 @@ export class R2Client {
       service: "s3",
       date: this.now(),
     });
-    // AIDEV-NOTE: FirefoxはCache-Controlのない応答を推測で使い回す。その古い版をIf-Matchに
-    // すると、R2が先へ進んでいる限りPUTが412で断られ続ける。台帳に付ける印(upload)だけでは、
-    // 印の付く前にキャッシュされた応答が残る
-    return this.fetchFn(url.toString(), { method, headers, body, cache: "no-store" });
+    try {
+      // AIDEV-NOTE: FirefoxはCache-Controlのない応答を推測で使い回す。その古い版をIf-Matchに
+      // すると、R2が先へ進んでいる限りPUTが412で断られ続ける。台帳に付ける印(upload)だけでは、
+      // 印の付く前にキャッシュされた応答が残る
+      return await this.fetchFn(url.toString(), { method, headers, body, cache: "no-store" });
+    } catch (error) {
+      throw r2ConnectionError(method, error);
+    }
   }
 
   /** 同期データが未作成(404)ならnullを返す */
@@ -150,11 +156,16 @@ export class R2Client {
       return null;
     }
     if (!res.ok) {
-      throw new Error(`R2からの取得に失敗しました (HTTP ${res.status})`);
+      throw r2ResponseError("GET", res.status, await res.text());
     }
-    // オブジェクトキーの指定ミスなどで別のデータが置かれていても、
-    // マージ経由でローカルの記録を壊さないよう検証してから取り込む
-    return { data: parseLedgerJson(await res.text()), etag: res.headers.get("etag") };
+    const text = await res.text();
+    try {
+      // オブジェクトキーの指定ミスなどで別のデータが置かれていても、
+      // マージ経由でローカルの記録を壊さないよう検証してから取り込む
+      return { data: parseLedgerJson(text), etag: res.headers.get("etag") };
+    } catch (error) {
+      throw r2LedgerError(this.config.objectKey, error);
+    }
   }
 
   /** base は書き戻しの元にした版。R2がその版のままのときだけ書く */
@@ -168,7 +179,7 @@ export class R2Client {
       return "conflict";
     }
     if (!res.ok) {
-      throw new Error(`R2への保存に失敗しました (HTTP ${res.status})`);
+      throw r2ResponseError("PUT", res.status, await res.text());
     }
     return { etag: res.headers.get("etag") };
   }

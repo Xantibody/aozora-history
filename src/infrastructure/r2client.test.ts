@@ -63,6 +63,10 @@ function fakeFetch(responses: FakeResponse[]): {
   return { fetchFn, requests };
 }
 
+/** 応答を返さずに失敗するfetch。オフラインやホストの許可がないときのFirefoxと同じ */
+const unreachable: FetchLike = () =>
+  Promise.reject(new TypeError("NetworkError when attempting to fetch resource."));
+
 function client(fetchFn: FetchLike): R2Client {
   return new R2Client(config, fetchFn, () => new Date(Date.UTC(2026, 6, 10)));
 }
@@ -100,6 +104,30 @@ describe("R2Client", () => {
     await expect(client(fetchFn).download()).resolves.toBeNull();
   });
 
+  it("R2に断られたら、R2のエラー名と説明、確かめる設定を出す", async () => {
+    const body =
+      '<?xml version="1.0" encoding="UTF-8"?><Error><Code>SignatureDoesNotMatch</Code>' +
+      "<Message>The request signature does not match.</Message></Error>";
+    const { fetchFn } = fakeFetch([{ status: 403, body }]);
+
+    await expect(client(fetchFn).download()).rejects.toThrow(
+      [
+        "R2からの取得に失敗しました: HTTP 403 SignatureDoesNotMatch",
+        "R2の説明: The request signature does not match.",
+        "シークレットアクセスキーが正しいか確認してください",
+      ].join("\n"),
+    );
+  });
+
+  it("R2に届かなかったら、接続の失敗として確かめることを出す", async () => {
+    await expect(client(unreachable).upload(remoteLedger, null)).rejects.toThrow(
+      [
+        "R2への保存に失敗しました: R2に接続できませんでした (NetworkError when attempting to fetch resource.)",
+        "ネットワークにつながっているか、アカウントIDが正しいか、拡張機能に *.r2.cloudflarestorage.com へのアクセスが許可されているか確認してください",
+      ].join("\n"),
+    );
+  });
+
   it("その他のエラーは例外にする", async () => {
     const { fetchFn } = fakeFetch([{ status: 403 }]);
 
@@ -111,6 +139,17 @@ describe("R2Client", () => {
     const { fetchFn } = fakeFetch([{ status: 200, body: JSON.stringify(wrongObject) }]);
 
     await expect(client(fetchFn).download()).rejects.toThrow("形式が正しくありません");
+  });
+
+  it("台帳として読めないファイルなら、どのキーのファイルかを添えて出す", async () => {
+    const { fetchFn } = fakeFetch([{ status: 200, body: "<html>error page</html>" }]);
+
+    await expect(client(fetchFn).download()).rejects.toThrow(
+      [
+        "R2からの取得に失敗しました: 置かれているファイルを台帳として読めません (JSONとして読み込めませんでした)",
+        "オブジェクトキー「aozora-history.json」に、台帳以外のファイルが置かれていないか確認してください",
+      ].join("\n"),
+    );
   });
 
   it("JSONでないデータはエラーにする", async () => {

@@ -2,6 +2,7 @@ import type { R2Client, RemoteLedger, UploadResult } from "./r2client.ts";
 import type { HistoryStore } from "./storage.ts";
 import type { LedgerData } from "../domain/merge.ts";
 import { mergeLedgers } from "../domain/merge.ts";
+import { r2ConflictError } from "./r2error.ts";
 import { sha256Hex } from "./sigv4.ts";
 
 /** 最後に同期したR2の版と、そのときの台帳の内容 */
@@ -57,8 +58,13 @@ async function finishSync(
   );
 }
 
-/** 他端末の同期と重なり続けたときに諦めるまでの試行回数 */
+/** R2が読んだ版から変わり続けたときに諦めるまでの試行回数 */
 const MAX_SYNC_ATTEMPTS = 3;
+
+/** 書き込みのもとにした版の呼び名。未作成ならIf-None-Matchで書いている */
+function baseLabel(remote: RemoteLedger | null): string {
+  return remote === null ? "未作成" : (remote.etag ?? "不明");
+}
 
 /** R2を読み、ローカルとマージする */
 async function readAndMerge(store: HistoryStore, client: R2Client): Promise<SyncSides> {
@@ -73,16 +79,17 @@ async function readAndMerge(store: HistoryStore, client: R2Client): Promise<Sync
 async function syncAttempt(
   store: HistoryStore,
   client: R2Client,
-  attemptsLeft: number,
+  bases: string[],
 ): Promise<LedgerData> {
   const sides = await readAndMerge(store, client);
   const result = await writeBack(store, client, sides);
   if (result === "conflict") {
-    if (attemptsLeft <= 1) {
-      throw new Error("他端末の同期と重なり続けたため、R2へ保存できませんでした");
+    const tried = [...bases, baseLabel(sides.remote)];
+    if (tried.length >= MAX_SYNC_ATTEMPTS) {
+      throw r2ConflictError(tried);
     }
-    // 他端末の書き込みを取り込み直す。ローカルへ書いた分は和集合なので次の回でも残る
-    return syncAttempt(store, client, attemptsLeft - 1);
+    // R2の今の版を読み直してマージし直す。ローカルへ書いた分は和集合なので次の回でも残る
+    return syncAttempt(store, client, tried);
   }
   await finishSync(store, client, { data: sides.merged, etag: result.etag });
   return sides.merged;
@@ -90,7 +97,7 @@ async function syncAttempt(
 
 /** ローカルとR2をマージし、両方へ書き戻す */
 export function syncWithR2(store: HistoryStore, client: R2Client): Promise<LedgerData> {
-  return syncAttempt(store, client, MAX_SYNC_ATTEMPTS);
+  return syncAttempt(store, client, []);
 }
 
 /** 覚えた版を条件にローカルを書く。その版の後に他端末が書いていたらnull */

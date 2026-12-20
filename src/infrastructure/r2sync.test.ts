@@ -224,7 +224,7 @@ describe("syncWithR2", () => {
     expect(merged.transfers).toStrictEqual([localTransfer, otherTransfer]);
   });
 
-  it("他端末との書き込みの重なりが続いたら、諦めて同期失敗にする", async () => {
+  it("同じ版を読んでは断られることが続いたら、諦めて、読み込みが古いことを出す", async () => {
     const store = new HistoryStore(fakeStorage(), () => 777);
     await store.recordTransfer({
       transferredAt: 5,
@@ -238,9 +238,41 @@ describe("syncWithR2", () => {
     ];
     const { fetchFn, requests } = fakeFetch([...conflicted, ...conflicted, ...conflicted]);
 
-    await expect(syncWithR2(store, client(fetchFn))).rejects.toThrow("重なり続けた");
+    await expect(syncWithR2(store, client(fetchFn))).rejects.toThrow(
+      [
+        "R2への保存に失敗しました: もとにした版がR2の今の版と違い、3回とも断られました (HTTP 412)",
+        'もとにした版: "v1" → "v1" → "v1"',
+        "毎回同じ版を読んでいるのに断られているので、読み込みがR2の今の版を返していません。ブラウザのキャッシュを消してから同期してください",
+      ].join("\n"),
+    );
     expect(requests).toHaveLength(6);
     await expect(store.loadLastSyncedAt()).resolves.toBeNull();
+  });
+
+  it("読むたびに版が変わっては断られることが続いたら、他の端末が書き込み続けていると出す", async () => {
+    const store = new HistoryStore(fakeStorage());
+    await store.recordTransfer({
+      transferredAt: 5,
+      from: { id: "100", name: "お財布" },
+      to: { id: "101", name: "積立" },
+      amount: 1000,
+    });
+    const readThenRefused = (etag: string): FakeResponse[] => [
+      { status: 200, body: JSON.stringify(emptyLedger), etag },
+      { status: 412 },
+    ];
+    const { fetchFn } = fakeFetch([
+      ...readThenRefused('"v1"'),
+      ...readThenRefused('"v2"'),
+      ...readThenRefused('"v3"'),
+    ]);
+
+    await expect(syncWithR2(store, client(fetchFn))).rejects.toThrow(
+      [
+        'もとにした版: "v1" → "v2" → "v3"',
+        "読むたびに版が変わっているので、他の端末が書き込み続けています。少し待ってから同期してください",
+      ].join("\n"),
+    );
   });
 
   it("同期が完了したら最終同期時刻を記録する", async () => {
