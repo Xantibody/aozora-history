@@ -7,15 +7,16 @@ import {
   REGULAR_TRANSFERS_KEY,
 } from "../infrastructure/storage.ts";
 import type { DashboardData, DashboardHandlers } from "./render.ts";
-import { R2Client, syncWithR2 } from "../infrastructure/r2sync.ts";
 import { applyTheme, toThemePreference } from "./theme.ts";
-import type { FetchLike } from "../infrastructure/r2sync.ts";
+import type { FetchLike } from "../infrastructure/r2client.ts";
 import type { LedgerData } from "../domain/merge.ts";
+import { R2Client } from "../infrastructure/r2client.ts";
 import type { TransferRecord } from "../domain/ledger.ts";
 import { mergeLedgers } from "../domain/merge.ts";
 import { parseLedgerJson } from "../domain/serialization.ts";
 import { renderDashboard } from "./render.ts";
 import { startCollectOnOpen } from "./collect-on-open.ts";
+import { syncWithR2 } from "../infrastructure/r2sync.ts";
 import { transferCommentKey } from "../domain/comments.ts";
 import { transferKey } from "../domain/ledger.ts";
 

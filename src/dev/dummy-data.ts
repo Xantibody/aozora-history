@@ -3,12 +3,12 @@ import { changeCommentKey, transferCommentKey } from "../domain/comments.ts";
 import type { AutoTransferSetting } from "../domain/auto-transfer.ts";
 import type { CollectReport } from "../domain/diagnostics.ts";
 import type { Comments } from "../domain/comments.ts";
-import { DEFAULT_OBJECT_KEY } from "../infrastructure/r2sync.ts";
+import { DEFAULT_OBJECT_KEY } from "../infrastructure/r2client.ts";
 import type { LedgerData } from "../domain/merge.ts";
 import type { RegularTransferSetting } from "../domain/regular-transfer.ts";
 import { STATEMENT_LIMIT } from "../infrastructure/collector.ts";
 import type { StatementEntry } from "../domain/statement.ts";
-import type { SyncConfig } from "../infrastructure/r2sync.ts";
+import type { SyncConfig } from "../infrastructure/r2client.ts";
 import { buildStamp } from "../build.ts";
 import { statementCommentKey } from "../domain/statement.ts";
 

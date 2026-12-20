@@ -12,9 +12,9 @@ import {
   el,
   section,
 } from "./dom.ts";
-import { DEFAULT_OBJECT_KEY, parseSyncConfigJson } from "../infrastructure/r2sync.ts";
+import { DEFAULT_OBJECT_KEY, parseSyncConfigJson } from "../infrastructure/r2client.ts";
 import type { RenderContext } from "./context.ts";
-import type { SyncConfig } from "../infrastructure/r2sync.ts";
+import type { SyncConfig } from "../infrastructure/r2client.ts";
 import { formatShortDateTime } from "./format.ts";
 import { icon } from "./icons.ts";
 import { latestRecordAt } from "../domain/ledger.ts";

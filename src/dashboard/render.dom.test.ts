@@ -21,7 +21,7 @@ import { usePhone, useWideScreen } from "./screen.fixture.ts";
 import type { DashboardData } from "./render.ts";
 import type { RegularTransferSetting } from "../domain/regular-transfer.ts";
 import type { StatementEntry } from "../domain/statement.ts";
-import type { SyncConfig } from "../infrastructure/r2sync.ts";
+import type { SyncConfig } from "../infrastructure/r2client.ts";
 
 describe("renderDashboard", () => {
   const root = document.createElement("div");

@@ -1,5 +1,4 @@
 import type { BalanceSnapshot, TransferRecord } from "../domain/ledger.ts";
-import type { SyncConfig, SyncedVersion } from "./r2sync.ts";
 import { appendSnapshot, transferKey } from "../domain/ledger.ts";
 import { migrateComment, transferCommentKey } from "../domain/comments.ts";
 import type { AutoTransferSetting } from "../domain/auto-transfer.ts";
@@ -8,6 +7,8 @@ import type { Comments } from "../domain/comments.ts";
 import type { LedgerData } from "../domain/merge.ts";
 import type { RegularTransferSetting } from "../domain/regular-transfer.ts";
 import type { StatementEntry } from "../domain/statement.ts";
+import type { SyncConfig } from "./r2client.ts";
+import type { SyncedVersion } from "./r2sync.ts";
 import type { TranMapping } from "../domain/tran-mapping.ts";
 import { mergeStatements } from "../domain/statement.ts";
 
