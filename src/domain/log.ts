@@ -3,6 +3,7 @@ import type { PlacedStatement, StatementScope } from "./statement-change.ts";
 import { primaryStatements, valueDateOf } from "./statement.ts";
 import type { StatementEntry } from "./statement.ts";
 import type { TranMapping } from "./tran-mapping.ts";
+import { counterparty } from "./counterparty.ts";
 import { detectBalanceChanges } from "./ledger.ts";
 import { foldExplained } from "./statement-change.ts";
 import { mappedAccount } from "./tran-mapping.ts";
@@ -27,7 +28,13 @@ export type LogEntry =
       transfer: TransferRecord;
       balances: { from?: AccountBalance; to?: AccountBalance };
     }
-  | { kind: "external"; at: number; change: BalanceChange }
+  | {
+      kind: "external";
+      at: number;
+      change: BalanceChange;
+      /** 口座別明細から分かった相手(引落先など)の摘要。分からなければ無い */
+      counterparty?: string;
+    }
   | {
       kind: "statement";
       at: number;
@@ -181,7 +188,14 @@ export function logEntries(input: LogInput): LogEntry[] {
     ...input.transfers.map((transfer) => transferEntry(input.statements, transfer)),
     ...changes
       .filter((change) => !folded.has(change))
-      .map((change): LogEntry => ({ kind: "external", at: change.toTakenAt, change })),
+      .map(
+        (change): LogEntry => ({
+          kind: "external",
+          at: change.toTakenAt,
+          change,
+          counterparty: counterparty(input.statements, change),
+        }),
+      ),
     ...placed.map((line) => statementEntry(input.statements, line)),
     ...input.snapshots.map((sn) => snapshotEntry(sn)),
   ];

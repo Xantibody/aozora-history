@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { workspaceSummaries, workspaceTotals } from "../domain/ledger.ts";
 import type { DummyData } from "../dev/dummy-data.ts";
 import type { LedgerReading } from "../domain/ledger-reading.ts";
-import { counterparty } from "./counterparty.ts";
+import { counterpartyName } from "./counterparty.ts";
 import { dummyData } from "../dev/dummy-data.ts";
 import { entryMemo } from "./memo-field.ts";
 import { isDetected } from "../domain/reconcile.ts";
@@ -78,7 +78,7 @@ function entryLine(reading: Reading, entry: Exclude<LogEntry, { kind: "snapshot"
   }
   if (entry.kind === "external") {
     const { change } = entry;
-    const other = counterparty(reading.data.ledger.statements, change);
+    const other = counterpartyName(entry);
     return `${stamp(entry.at)} 外部 ${change.accountName} ${signed(change.externalDelta)} 相手 ${other}${memoText}`;
   }
   const { statement, account, balance } = entry;

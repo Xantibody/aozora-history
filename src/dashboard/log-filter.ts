@@ -1,7 +1,7 @@
 import type { AppliedSearch, RenderContext, UiState } from "./context.ts";
 import { matchesSearch, searchAmountOf } from "./search.ts";
 import type { LogEntry } from "../domain/log.ts";
-import { counterparty } from "./counterparty.ts";
+import { counterpartyName } from "./counterparty.ts";
 import { entryMemo } from "./memo-field.ts";
 import { inPeriod } from "./period.ts";
 
@@ -98,7 +98,7 @@ export function entryMatchesSearch(
   if (entry.kind === "statement") {
     other = entry.statement.remark;
   } else if (entry.kind === "external") {
-    other = counterparty(ctx.data.statements, entry.change);
+    other = counterpartyName(entry);
   }
   return matchesSearch(applied, [comment, other], searchAmountOf(entry));
 }
