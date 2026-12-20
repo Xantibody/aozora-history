@@ -1,23 +1,23 @@
 import type { AccountBalance, LogEntry } from "../domain/log.ts";
 import type { BalanceSnapshot, TransferRecord } from "../domain/ledger.ts";
 import { describe, expect, it } from "vitest";
-import { isDetected, reconcile } from "../domain/reconcile.ts";
 import { workspaceSummaries, workspaceTotals } from "../domain/ledger.ts";
 import type { DummyData } from "../dev/dummy-data.ts";
-import type { Reconciled } from "../domain/reconcile.ts";
-import { counterparty } from "./counterparty.ts";
+import type { LedgerReading } from "../domain/ledger-reading.ts";
+import { counterpartyName } from "./counterparty.ts";
 import { dummyData } from "../dev/dummy-data.ts";
 import { entryMemo } from "./memo-field.ts";
-import { logEntries } from "../domain/log.ts";
-import { statementAt } from "./period.ts";
+import { isDetected } from "../domain/reconcile.ts";
+import { readLedger } from "../domain/ledger-reading.ts";
 
 /**
  * ダッシュボードが台帳から読み取るもの(月ごとの合計と口座ごとの増減、ログの行)を
  * ダミーの台帳で固定する。
  *
  * お金の動きの解釈を1か所にまとめる作り直しの間、読み取りの結果が変わって
- * いないことをこのファイルで確かめる。作り直しで呼ぶ関数が変わったら
- * readLedger と行を書き出す関数だけを書き換え、固定したテキストは変えずに通す。
+ * いないことをこのファイルで確かめる。読み取りはダッシュボードと同じ readLedger を
+ * 通す。作り直しで読み取りの形が変わったら行を書き出す関数だけを書き換え、
+ * 固定したテキストは変えずに通す。
  * テキストが変わるのは解釈を直したときだけで、その差分がそのまま直した内容になる。
  *
  * ダミーは同じ口座の出入りが同じ日に重ならないように作ってあるため、ここで
@@ -30,21 +30,16 @@ const NOW = Date.UTC(2026, 6, 27, 3, 0);
 
 interface Reading {
   data: DummyData;
-  ledger: Reconciled;
-  entries: LogEntry[];
+  ledger: LedgerReading;
 }
 
-/** ダッシュボードと同じ順に照合してログを組む(render.ts と log-filter.ts) */
-function readLedger(data: DummyData, now: number): Reading {
-  const ledger = reconcile({ ...data.ledger, autoTransfers: data.autoTransfers });
-  const entries = logEntries({
-    snapshots: data.ledger.snapshots,
-    transfers: ledger.transfers,
-    statements: data.ledger.statements,
-    placeAt: (valueDate) => statementAt(valueDate, now),
+function readDummy(data: DummyData, now: number): Reading {
+  const records = {
+    ...data.ledger,
+    autoTransfers: data.autoTransfers,
     tranMapping: data.tranMapping,
-  });
-  return { data, ledger, entries };
+  };
+  return { data, ledger: readLedger(records, now) };
 }
 
 const pad = (value: number): string => String(value).padStart(2, "0");
@@ -83,7 +78,7 @@ function entryLine(reading: Reading, entry: Exclude<LogEntry, { kind: "snapshot"
   }
   if (entry.kind === "external") {
     const { change } = entry;
-    const other = counterparty(reading.data.ledger.statements, change);
+    const other = counterpartyName(entry);
     return `${stamp(entry.at)} 外部 ${change.accountName} ${signed(change.externalDelta)} 相手 ${other}${memoText}`;
   }
   const { statement, account, balance } = entry;
@@ -114,7 +109,7 @@ function summaryLines(reading: Reading, month: string): string[] {
  * 残高記録の行は記録をそのまま出すだけで解釈を含まないため入れない
  */
 function readingOf(reading: Reading): string {
-  const rows = reading.entries.filter((entry) => entry.kind !== "snapshot");
+  const rows = reading.ledger.log.filter((entry) => entry.kind !== "snapshot");
   const months = [
     ...new Set([
       ...reading.data.ledger.snapshots.map((snapshot) => monthOf(snapshot.takenAt)),
@@ -133,7 +128,7 @@ function readingOf(reading: Reading): string {
 
 describe("ダミーの台帳の読み取り", () => {
   it.each(["rich", "dense"] as const)("%s の読み取りは固定したものと同じ", async (scenario) => {
-    const text = readingOf(readLedger(dummyData(scenario, NOW), NOW));
+    const text = readingOf(readDummy(dummyData(scenario, NOW), NOW));
 
     await expect(text).toMatchFileSnapshot(`./__snapshots__/ledger-reading.${scenario}.txt`);
   });
@@ -192,7 +187,7 @@ function monthGaps(reading: Reading): string[] {
     const { delta } = workspaceTotals(
       workspaceSummaries(reading.data.ledger.snapshots, reading.ledger.transfers, inMonth),
     );
-    const logged = reading.entries
+    const logged = reading.ledger.log
       .filter((entry) => inMonth(entry.at))
       .reduce((sum, entry) => sum + flowOf(entry), 0);
     return logged === delta ? [] : [`${month} ログ ${signed(logged)} 見出し ${signed(delta)}`];
@@ -212,7 +207,7 @@ describe.each(["rich", "dense"] as const)("%s の読み取りの釣り合い", (
   it.each(NOWS.map((now) => [stamp(now), now]))(
     "%s 時点の台帳でも、どの区間の口座も残高の差額を振替と外部の増減で説明できる",
     (_label, now) => {
-      const reading = readLedger(dummyData(scenario, now), now);
+      const reading = readDummy(dummyData(scenario, now), now);
 
       expect(unexplainedGaps(reading)).toStrictEqual([]);
     },
@@ -221,7 +216,7 @@ describe.each(["rich", "dense"] as const)("%s の読み取りの釣り合い", (
   it.each(NOWS.map((now) => [stamp(now), now]))(
     "%s 時点の台帳でも、どの月もログの外との出入りの合計が見出しの増減と合う",
     (_label, now) => {
-      const reading = readLedger(dummyData(scenario, now), now);
+      const reading = readDummy(dummyData(scenario, now), now);
 
       expect(monthGaps(reading)).toStrictEqual([]);
     },

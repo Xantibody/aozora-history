@@ -1,10 +1,9 @@
 import type { AppliedSearch, RenderContext, UiState } from "./context.ts";
-import { inPeriod, statementAt } from "./period.ts";
 import { matchesSearch, searchAmountOf } from "./search.ts";
 import type { LogEntry } from "../domain/log.ts";
-import { counterparty } from "./counterparty.ts";
+import { counterpartyName } from "./counterparty.ts";
 import { entryMemo } from "./memo-field.ts";
-import { logEntries } from "../domain/log.ts";
+import { inPeriod } from "./period.ts";
 
 /** どの行をログに出すかの判定。並べ方と見た目は log-tab.ts が持つ */
 
@@ -99,20 +98,14 @@ export function entryMatchesSearch(
   if (entry.kind === "statement") {
     other = entry.statement.remark;
   } else if (entry.kind === "external") {
-    other = counterparty(ctx.data.statements, entry.change);
+    other = counterpartyName(entry);
   }
   return matchesSearch(applied, [comment, other], searchAmountOf(entry));
 }
 
 /** 絞り込む前の時系列ログ。検索パレットの「記録に一致」もここから探す */
 export function allLogEntries(ctx: RenderContext): LogEntry[] {
-  return logEntries({
-    snapshots: ctx.data.snapshots,
-    transfers: ctx.ledger.transfers,
-    statements: ctx.data.statements,
-    placeAt: (valueDate) => statementAt(valueDate, ctx.now()),
-    tranMapping: ctx.data.tranMapping,
-  });
+  return ctx.reading.log;
 }
 
 /** ログページに出す行。月・口座・種類・区間・検索のすべてをANDで重ねる */

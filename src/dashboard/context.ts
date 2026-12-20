@@ -1,8 +1,8 @@
 import type { DashboardData, DashboardHandlers } from "./data.ts";
 import { applyBounds, monthOf } from "./period.ts";
 import type { AccountColor } from "./dom.ts";
+import type { LedgerReading } from "../domain/ledger-reading.ts";
 import type { Paging } from "./paging.ts";
-import type { Reconciled } from "../domain/reconcile.ts";
 import { initialPaging } from "./paging.ts";
 
 // 記録の型は data.ts にある。読む側はどちらから来た型かを意識しなくてよい
@@ -104,11 +104,11 @@ export interface RenderContext {
   root: HTMLElement;
   data: DashboardData;
   /**
-   * 差額を拾い直した台帳。集計と表示はこちらを使う。
-   * dataは保存された記録そのもので、定額自動振替のように拡張が検知できない
-   * 口座間の移動が入っていないため、そのまま集計すると収支が合わない
+   * 記録から読み取ったお金の動き(振替・説明できない増減・ログの行)。集計と表示は
+   * こちらを使う。dataは保存された記録そのもので、定額自動振替のように拡張が
+   * 検知できない口座間の移動が入っていないため、そのまま集計すると収支が合わない
    */
-  ledger: Reconciled;
+  reading: LedgerReading;
   /** 口座の色。並び順で決めるため、口座一覧を持っている描画側で解決する */
   colorOf: (accountId: string) => AccountColor;
   handlers: DashboardHandlers;

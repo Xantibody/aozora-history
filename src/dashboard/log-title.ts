@@ -4,7 +4,7 @@ import type { LogEntry } from "../domain/log.ts";
 import type { RegularTransferSetting } from "../domain/regular-transfer.ts";
 import type { RenderContext } from "./context.ts";
 import type { TransferRecord } from "../domain/ledger.ts";
-import { counterparty } from "./counterparty.ts";
+import { counterpartyName } from "./counterparty.ts";
 import { icon } from "./icons.ts";
 import { isDetected } from "../domain/reconcile.ts";
 import { matchesAutoTransfer } from "../domain/auto-transfer.ts";
@@ -66,15 +66,16 @@ type TitlePart = Element | string;
 
 function transferTitle(ctx: RenderContext, transfer: TransferRecord): TitlePart[] {
   const parts = [accountName(ctx, transfer.from), arrow(), accountName(ctx, transfer.to)];
-  return isDetected(ctx.ledger, transfer) ? [...parts, detectedBadge(ctx, transfer)] : parts;
+  return isDetected(ctx.reading, transfer) ? [...parts, detectedBadge(ctx, transfer)] : parts;
 }
 
 function externalTitle(
   ctx: RenderContext,
-  change: Extract<LogEntry, { kind: "external" }>["change"],
+  entry: Extract<LogEntry, { kind: "external" }>,
 ): TitlePart[] {
+  const { change } = entry;
   const account = accountName(ctx, { id: change.accountId, name: change.accountName });
-  const other = otherParty(ctx, counterparty(ctx.data.statements, change));
+  const other = otherParty(ctx, counterpartyName(entry));
   return change.externalDelta > 0 ? [other, arrow(), account] : [account, arrow(), other];
 }
 
@@ -145,7 +146,7 @@ function titleParts(ctx: RenderContext, entry: TransactionEntry): TitlePart[] {
   if (entry.kind === "transfer") {
     return transferTitle(ctx, entry.transfer);
   }
-  return entry.kind === "statement" ? statementTitle(ctx, entry) : externalTitle(ctx, entry.change);
+  return entry.kind === "statement" ? statementTitle(ctx, entry) : externalTitle(ctx, entry);
 }
 
 /**

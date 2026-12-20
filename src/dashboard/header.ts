@@ -1,4 +1,4 @@
-import { DAY_MS, inPeriod } from "./period.ts";
+import { DAY_MS, primaryStatements } from "../domain/statement.ts";
 import { INK, INK_SOFT, SUCCESS, SURFACE, WARNING, el, signedCell } from "./dom.ts";
 import type { RenderContext, UiState, ViewTab } from "./context.ts";
 import { latestRecordAt, workspaceSummaries, workspaceTotals } from "../domain/ledger.ts";
@@ -7,8 +7,8 @@ import type { WorkspaceSummary } from "../domain/ledger.ts";
 import { accountStrip } from "./account-strip.ts";
 import { formatShortDateTime } from "./format.ts";
 import { icon } from "./icons.ts";
+import { inPeriod } from "./period.ts";
 import { monthNav } from "./month-nav.ts";
-import { primaryStatements } from "../domain/statement.ts";
 
 /** 記録がこれだけ止まっていたら、銀行サイトの変更に追従できていない可能性を警告する */
 const STALE_DAYS = 7;
@@ -202,7 +202,7 @@ function bigBalance(balance: number): HTMLElement {
 
 /** ログページの帯と同じ数え方。2ページで違う合計を出さないための1本 */
 function summariesInPeriod(ctx: RenderContext): WorkspaceSummary[] {
-  return workspaceSummaries(ctx.data.snapshots, ctx.ledger.transfers, (ms) =>
+  return workspaceSummaries(ctx.data.snapshots, ctx.reading.transfers, (ms) =>
     inPeriod(ctx.state, ms),
   );
 }
@@ -213,7 +213,7 @@ function totalSummary(ctx: RenderContext): HTMLElement {
   summary.append(summaryLabel(ctx, workspaceTotals(inside).delta));
   // 大きい数字は期間内最新の合計。期間に記録が無ければ、いまの残高だけは出す
   const shown =
-    inside.length > 0 ? inside : workspaceSummaries(ctx.data.snapshots, ctx.ledger.transfers);
+    inside.length > 0 ? inside : workspaceSummaries(ctx.data.snapshots, ctx.reading.transfers);
   if (shown.length > 0) {
     summary.append(bigBalance(workspaceTotals(shown).balance));
   }
