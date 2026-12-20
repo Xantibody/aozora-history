@@ -15,6 +15,9 @@ export default defineConfig({
           name: "logic",
           include: ["src/**/*.test.ts"],
           exclude: ["**/node_modules/**", "src/**/*.dom.test.ts"],
+          // 銀行は日本の時刻で起算日を決め、ダミーの台帳も端末の時刻で日を作る。
+          // 時間帯を決めておかないと、CI(UTC)と手元(JST)で固定した読みが変わる
+          env: { TZ: "Asia/Tokyo" },
         },
       },
       {
