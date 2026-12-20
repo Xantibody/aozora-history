@@ -1,7 +1,6 @@
 import type { BalanceChange, BalanceSnapshot } from "./ledger.ts";
 import { accountBooks, settlementIn } from "./statement-interval.ts";
 import { dayStart, valueDateOf } from "./statement.ts";
-import type { StatementBook } from "./statement-interval.ts";
 import type { StatementEntry } from "./statement.ts";
 
 /**
@@ -15,38 +14,61 @@ function withinDays(statement: StatementEntry, change: BalanceChange): boolean {
   return at !== null && from !== null && at >= from && at <= change.toTakenAt;
 }
 
+/** 口座の明細1件と、それが済んでいた最初の残高記録の時刻(決まらなければ null) */
+interface ClosedLine {
+  line: StatementEntry;
+  closesAt: number | null;
+}
+
 /**
- * 口座の外との入出金の相手を引く関数。つかいわけ口座ごとの明細を取り込めていれば、
- * 自動引落の引落先などが摘要で分かる。金額と区間で1件に絞れたときだけ摘要を返し、
- * 絞れなければ返さない。
+ * 口座ごとの明細に、どの残高記録の区間の動きかを付けておく。
+ * 残高変動1件ごとに明細の区間を引き直すと、記録がたまるほど掛け算で効いてくる
+ */
+function closedBooks(
+  snapshots: BalanceSnapshot[],
+  statements: StatementEntry[],
+): Map<string, ClosedLine[]> {
+  const closingOf = settlementIn(snapshots);
+  const books = new Map<string, ClosedLine[]>();
+  for (const [accountId, book] of accountBooks(statements)) {
+    const closed = book.lines.map((line) => {
+      const closing = closingOf(book, line);
+      return {
+        line,
+        closesAt:
+          closing === null ? null : (snapshots[closing]?.takenAt ?? Number.POSITIVE_INFINITY),
+      };
+    });
+    books.set(accountId, closed);
+  }
+  return books;
+}
+
+/**
+ * 残高変動の口座・区間に入る口座別明細を引く関数。
  *
  * 明細がどの区間の動きかは、口座の残高から決まればそれに従う。決まらなければ
  * 起算日で見る(記録と同じ日の明細は、記録の前後どちらの区間にも入りうる)
  */
-export function counterpartyOf(
+export function accountLinesOf(
   snapshots: BalanceSnapshot[],
   statements: StatementEntry[],
-): (change: BalanceChange) => string | undefined {
-  const books = accountBooks(statements);
-  const closingOf = settlementIn(snapshots);
-  const withinChange = (
-    book: StatementBook,
-    line: StatementEntry,
-    change: BalanceChange,
-  ): boolean => {
-    const closing = closingOf(book, line);
-    return closing === null
-      ? withinDays(line, change)
-      : snapshots[closing]?.takenAt === change.toTakenAt;
-  };
-  return (change) => {
-    const book = books.get(change.accountId);
-    if (book === undefined) {
-      return;
-    }
-    const matched = book.lines.filter(
-      (line) => line.amount === change.externalDelta && withinChange(book, line, change),
-    );
-    return matched.length === 1 && matched[0].remark !== "" ? matched[0].remark : undefined;
-  };
+): (change: BalanceChange) => StatementEntry[] {
+  const books = closedBooks(snapshots, statements);
+  return (change) =>
+    (books.get(change.accountId) ?? [])
+      .filter(({ line, closesAt }) =>
+        closesAt === null ? withinDays(line, change) : closesAt === change.toTakenAt,
+      )
+      .map(({ line }) => line);
+}
+
+/**
+ * 口座の外との入出金の相手。つかいわけ口座ごとの明細を取り込めていれば、
+ * 自動引落の引落先などが摘要で分かる。区間の明細を金額で1件に絞れたときだけ
+ * 摘要を返し、絞れなければ返さない
+ */
+export function counterpartyIn(lines: StatementEntry[], change: BalanceChange): string | undefined {
+  const matched = lines.filter((line) => line.amount === change.externalDelta);
+  return matched.length === 1 && matched[0].remark !== "" ? matched[0].remark : undefined;
 }

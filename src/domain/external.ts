@@ -1,10 +1,10 @@
 import type { BalanceChange, BalanceSnapshot } from "./ledger.ts";
+import { accountLinesOf, counterpartyIn } from "./counterparty.ts";
 import { primaryStatements, sortStatementsDesc } from "./statement.ts";
 import type { PlacedStatement } from "./statement-change.ts";
 import type { StatementBook } from "./statement-interval.ts";
 import type { StatementEntry } from "./statement.ts";
 import type { TranMapping } from "./tran-mapping.ts";
-import { counterpartyOf } from "./counterparty.ts";
 import { foldExplained } from "./statement-change.ts";
 import { mappedAccount } from "./tran-mapping.ts";
 import { settlementIn } from "./statement-interval.ts";
@@ -155,12 +155,12 @@ function placeStatements(input: ExternalInput): PlacedStatement[] {
 export function readExternals(input: ExternalInput): ExternalReading {
   const changes = input.changes.filter((change) => change.externalDelta !== 0);
   const placed = placeStatements(input);
-  const counterpartyFor = counterpartyOf(input.snapshots, input.statements);
+  const linesOf = accountLinesOf(input.snapshots, input.statements);
   const folded = foldExplained(changes, placed);
   return {
     statements: placed,
     changes: changes
       .filter((change) => !folded.has(change))
-      .map((change) => ({ change, counterparty: counterpartyFor(change) })),
+      .map((change) => ({ change, counterparty: counterpartyIn(linesOf(change), change) })),
   };
 }
