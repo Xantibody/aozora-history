@@ -1,7 +1,6 @@
+import { accountStatements, dayStart } from "../domain/statement.ts";
 import type { BalanceChange } from "../domain/ledger.ts";
 import type { StatementEntry } from "../domain/statement.ts";
-import { accountStatements } from "../domain/statement.ts";
-import { dayStart } from "./period.ts";
 import { localDayKey } from "./format.ts";
 
 /**

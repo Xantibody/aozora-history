@@ -1,4 +1,4 @@
-import { DAY_MS, inPeriod } from "./period.ts";
+import { DAY_MS, primaryStatements } from "../domain/statement.ts";
 import { INK, INK_SOFT, SUCCESS, SURFACE, WARNING, el, signedCell } from "./dom.ts";
 import type { RenderContext, UiState, ViewTab } from "./context.ts";
 import { latestRecordAt, workspaceSummaries, workspaceTotals } from "../domain/ledger.ts";
@@ -7,8 +7,8 @@ import type { WorkspaceSummary } from "../domain/ledger.ts";
 import { accountStrip } from "./account-strip.ts";
 import { formatShortDateTime } from "./format.ts";
 import { icon } from "./icons.ts";
+import { inPeriod } from "./period.ts";
 import { monthNav } from "./month-nav.ts";
-import { primaryStatements } from "../domain/statement.ts";
 
 /** 記録がこれだけ止まっていたら、銀行サイトの変更に追従できていない可能性を警告する */
 const STALE_DAYS = 7;

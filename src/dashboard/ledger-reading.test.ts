@@ -9,7 +9,7 @@ import { counterparty } from "./counterparty.ts";
 import { dummyData } from "../dev/dummy-data.ts";
 import { entryMemo } from "./memo-field.ts";
 import { logEntries } from "../domain/log.ts";
-import { statementAt } from "./period.ts";
+import { statementAt } from "../domain/statement.ts";
 
 /**
  * ダッシュボードが台帳から読み取るもの(月ごとの合計と口座ごとの増減、ログの行)を

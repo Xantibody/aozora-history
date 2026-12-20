@@ -23,12 +23,45 @@ export interface StatementEntry {
 /** 起算日の月・日の桁数 */
 const DATE_PART_WIDTH = 2;
 
+const HOURS_PER_DAY = 24;
+const MINUTES_PER_HOUR = 60;
+const SECONDS_PER_MINUTE = 60;
+const MS_PER_SECOND = 1000;
+export const DAY_MS = HOURS_PER_DAY * MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MS_PER_SECOND;
+
 const pad = (value: number): string => String(value).padStart(DATE_PART_WIDTH, "0");
 
 /** 端末の時刻での起算日 (yyyy-MM-dd)。振替の記録時刻を明細の日付に揃える */
 export function valueDateOf(ms: number): string {
   const date = new Date(ms);
   return [String(date.getFullYear()), pad(date.getMonth() + 1), pad(date.getDate())].join("-");
+}
+
+/** "YYYY-MM-DD" をローカル時刻の日付境界(エポックミリ秒)に変換する */
+export function dayStart(value: string): number | null {
+  const [year, month, day] = value.split("-").map(Number);
+  if (!year || !month || !day) {
+    return null;
+  }
+  return new Date(year, month - 1, day).getTime();
+}
+
+/**
+ * 銀行APIから取り込んだ明細を、ログのどの時刻に置くか。
+ *
+ * 明細は起算日(日単位)しか持たない。0時に置くと、その日に記録した振替より
+ * 必ず古い扱いになり、後から取り込んだ入出金が朝いちばんの出来事として
+ * 一日の末尾に並ぶ。起きた順とは読めないため、日の終わりへ寄せる。
+ *
+ * 当日だけは「今」に置く。日の終わりに置くと、これから記録する振替が
+ * すでに取り込んである明細より前に来てしまう
+ */
+export function statementAt(valueDate: string, now: number): number | null {
+  const start = dayStart(valueDate);
+  if (start === null) {
+    return null;
+  }
+  return start === dayStart(valueDateOf(now)) ? now : start + DAY_MS - 1;
 }
 
 /** 口座別明細のキーに付ける接頭辞。代表口座の明細のキーは変えない(既存のコメントの紐付けを保つ) */

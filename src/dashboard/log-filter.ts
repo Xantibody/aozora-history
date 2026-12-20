@@ -1,10 +1,11 @@
 import type { AppliedSearch, RenderContext, UiState } from "./context.ts";
-import { inPeriod, statementAt } from "./period.ts";
 import { matchesSearch, searchAmountOf } from "./search.ts";
 import type { LogEntry } from "../domain/log.ts";
 import { counterparty } from "./counterparty.ts";
 import { entryMemo } from "./memo-field.ts";
+import { inPeriod } from "./period.ts";
 import { logEntries } from "../domain/log.ts";
+import { statementAt } from "../domain/statement.ts";
 
 /** どの行をログに出すかの判定。並べ方と見た目は log-tab.ts が持つ */
 
