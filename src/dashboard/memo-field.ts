@@ -1,6 +1,7 @@
 import { INK_SOFT, INK_WEAK, el } from "./dom.ts";
 import { appliedQuery, highlighted } from "./search.ts";
 import { changeCommentKey, commentText, transferCommentKey } from "../domain/comments.ts";
+import type { Comments } from "../domain/comments.ts";
 import type { LogEntry } from "../domain/log.ts";
 import type { RenderContext } from "./context.ts";
 import { commentInput } from "./comment-input.ts";
@@ -10,13 +11,30 @@ import { statementCommentKey } from "../domain/statement.ts";
 type TransactionEntry = Extract<LogEntry, { kind: "transfer" | "external" | "statement" }>;
 
 /** 記録の種類ごとに、コメントを紐付ける安定キーを決める */
-export function commentKeyOf(entry: TransactionEntry): string {
+function commentKeyOf(entry: TransactionEntry): string {
   if (entry.kind === "transfer") {
     return transferCommentKey(entry.transfer);
   }
   return entry.kind === "statement"
     ? statementCommentKey(entry.statement)
     : changeCommentKey(entry.change);
+}
+
+/**
+ * 行に出すメモ。明細の行にメモが無ければ、その明細で説明が付いて行に出なくなった
+ * 残高変動のメモを出す。明細を取り込む前に残高変動の行へ付けたメモが、
+ * 取り込んだとたんに見えなくなるため。
+ *
+ * 明細の行でメモを消した記録(空の本文)があれば、それに従う。書き直したメモは
+ * 明細のキーに付くので、残高変動のキーの古いメモは書き換えない(他端末の台帳と
+ * 食い違わない)
+ */
+export function entryMemo(comments: Comments, entry: TransactionEntry): string {
+  const own = comments[commentKeyOf(entry)];
+  if (own !== undefined || entry.kind !== "statement" || entry.explains === undefined) {
+    return own?.text ?? "";
+  }
+  return commentText(comments, changeCommentKey(entry.explains));
 }
 
 /** 行の文字より一回り小さくして、主役である取引の内容に譲る */
@@ -29,8 +47,7 @@ export interface MemoField {
 }
 
 /** メモの読み取り表示。空のときは、書き込める場所だと分かる誘い文にする */
-function memoText(ctx: RenderContext, key: string): HTMLElement {
-  const comment = commentText(ctx.data.comments, key);
+function memoText(ctx: RenderContext, comment: string): HTMLElement {
   if (comment !== "") {
     const view = el("span", `truncate ${INK_SOFT}`);
     view.append(...highlighted(comment, appliedQuery(ctx.state.appliedSearch)));
@@ -47,10 +64,11 @@ function memoText(ctx: RenderContext, key: string): HTMLElement {
  * 普段は本文として見せ、クリックで入力欄に差し替える。
  * デスクトップとモバイルで同じ挙動にしている
  */
-export function memoField(ctx: RenderContext, key: string): MemoField {
+export function memoField(ctx: RenderContext, entry: TransactionEntry): MemoField {
   const field = el("div", "memo min-w-0 text-[12.5px] leading-snug");
-  const view = memoText(ctx, key);
-  const input = commentInput(ctx, key);
+  const memo = entryMemo(ctx.data.comments, entry);
+  const view = memoText(ctx, memo);
+  const input = commentInput(ctx, commentKeyOf(entry), memo);
   // hiddenクラスではなくhidden属性で隠す。誘い文はinline-flexを持っており、
   // 生成されるCSSでは .hidden が .inline-flex より前に来るため同じ詳細度で負け、
   // クラスでは消えない(属性側は preflight が !important で当てている)

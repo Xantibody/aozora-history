@@ -38,6 +38,11 @@ export type LogEntry =
       statement: StatementEntry;
       account?: StatementScope;
       balance?: AccountBalance;
+      /**
+       * この明細で説明が付き、行として出さなくなった残高変動。明細を取り込む前に
+       * 残高変動の行へ付けたメモは、この変動のキーに残っている
+       */
+      explains?: BalanceChange;
     }
   | { kind: "snapshot"; at: number; snapshot: BalanceSnapshot; total: number };
 
@@ -76,8 +81,8 @@ interface PlacedStatement {
   statement: StatementEntry;
   at: number;
   account?: StatementScope;
-  /** 残高変動のどれかを説明済みか。口座が先に分かっていても、残高変動との対応は別に持つ */
-  bound: boolean;
+  /** 説明した残高変動。口座が先に分かっていても、残高変動との対応は別に持つ */
+  explains?: BalanceChange;
   /** 入出金の設定のとおりなら受けたはずの口座。決め手にだけ使う */
   mapped: string | null;
 }
@@ -139,7 +144,7 @@ function placeStatements(input: LogInput): PlacedStatement[] {
         accountId === null
           ? undefined
           : { accountId, accountName: names.get(accountId) ?? accountId };
-      placed.push({ statement, at, account, bound: false, mapped });
+      placed.push({ statement, at, account, mapped });
     }
   }
   return placed;
@@ -157,7 +162,7 @@ const sameSign = (left: number, right: number): boolean => left > 0 === right > 
 function freeLines(placed: PlacedStatement[], change: BalanceChange): PlacedStatement[] {
   return placed.filter(
     (line) =>
-      !line.bound &&
+      line.explains === undefined &&
       (line.account === undefined || line.account.accountId === change.accountId) &&
       startOfDay(line.at) >= startOfDay(change.fromTakenAt) &&
       startOfDay(line.at) <= change.toTakenAt,
@@ -211,7 +216,7 @@ function foldExplained(changes: BalanceChange[], placed: PlacedStatement[]): Set
       const lines = match(placed, change);
       for (const line of lines) {
         line.account ??= { accountId: change.accountId, accountName: change.accountName };
-        line.bound = true;
+        line.explains = change;
       }
       if (lines.length > 0) {
         folded.add(change);
@@ -246,10 +251,10 @@ function balanceFrom(
 }
 
 function statementEntry(statements: StatementEntry[], placed: PlacedStatement): LogEntry {
-  const { statement, at, account } = placed;
+  const { statement, at, account, explains } = placed;
   const balance =
     account === undefined ? undefined : balanceFrom(statements, account.accountId, statement);
-  return { kind: "statement", at, statement, account, balance };
+  return { kind: "statement", at, statement, account, balance, explains };
 }
 
 function transferEntry(statements: StatementEntry[], transfer: TransferRecord): LogEntry {
