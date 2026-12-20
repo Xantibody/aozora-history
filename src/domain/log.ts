@@ -165,15 +165,23 @@ function freeLines(placed: PlacedStatement[], change: BalanceChange): PlacedStat
 }
 
 /**
- * 1件だけで金額がぴたりと合う明細。同額が2件あれば、入出金の設定がこの口座を
- * 指す明細が1件に絞れるときだけそれを選び、絞れなければどちらとも言えないので選ばない
+ * 1件だけで金額がぴたりと合う明細。同額が2件以上あれば、1件に絞れるときだけ選ぶ。
+ *
+ * - どれも口座別明細からこの口座の動きと分かっているなら、先の1件。同じ口座の
+ *   同じ額なので、どれと組んでも並ぶ行は変わらない。選ばないと、明細の行と
+ *   残高変動の行の両方が残り、同じ出入りを二重に数える
+ * - 入出金の設定がこの口座を指す明細が1件なら、それ
+ *
+ * 絞れなければどちらとも言えないので選ばない
  */
 function singleMatch(placed: PlacedStatement[], change: BalanceChange): PlacedStatement[] {
   const exact = freeLines(placed, change).filter(
     (line) => line.statement.amount === change.externalDelta,
   );
-  if (exact.length === 1) {
-    return exact;
+  const [first] = exact;
+  const ownLines = exact.every((line) => line.account?.accountId === change.accountId);
+  if (first !== undefined && (exact.length === 1 || ownLines)) {
+    return [first];
   }
   const mapped = exact.filter((line) => line.mapped === change.accountId);
   return mapped.length === 1 ? mapped : [];
