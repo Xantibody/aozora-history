@@ -40,11 +40,18 @@ function matchesExternal(
 }
 
 /**
- * 代表口座の明細。つかいわけ口座ではないので、口座で絞っている間は出さない。
+ * 代表口座の明細。口座で絞っている間は、その口座の動きと分かった明細だけを出す
+ * (口座の分からない明細を出すと、ほかの口座の出入りが混ざりうる)。
  * 入金・出金の絞り込みは符号で判断する
  */
-function matchesStatement(state: UiState, amount: number): boolean {
-  if (state.logFilter === "transfer" || state.filterAccountId !== null) {
+function matchesStatement(
+  state: UiState,
+  entry: Extract<LogEntry, { kind: "statement" }>,
+): boolean {
+  const { amount } = entry.statement;
+  const outsideAccount =
+    state.filterAccountId !== null && entry.account?.accountId !== state.filterAccountId;
+  if (state.logFilter === "transfer" || outsideAccount) {
     return false;
   }
   if (state.logFilter === "in") {
@@ -67,7 +74,7 @@ function matchesLog(state: UiState, entry: LogEntry): boolean {
     return matchesTransfer(state, entry.transfer);
   }
   if (entry.kind === "statement") {
-    return matchesStatement(state, entry.statement.amount);
+    return matchesStatement(state, entry);
   }
   if (entry.kind === "external") {
     return matchesExternal(state, entry.change);
