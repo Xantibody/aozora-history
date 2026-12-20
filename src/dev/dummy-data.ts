@@ -459,10 +459,18 @@ function takeSnapshot(world: World, at: Date): void {
   world.pendingMemos = [];
 }
 
-/** その日のスナップショット時刻。最終日は now を追い越さないようにする */
+/** daysBack 日前の、出来事を起こす日 */
+function dayOf(now: number, daysBack: number): Date {
+  return new Date(now - daysBack * DAY_MS);
+}
+
+/**
+ * その日のスナップショット時刻。最終日は now を追い越さないようにする。
+ * 0時20分までに作ると最終日の記録は前日の夜になるが、出来事は dayOf の日のまま拾う
+ * (記録の日付で拾うと、前日の出来事がもう一度起きる)
+ */
 function snapshotTimeOf(now: number, daysBack: number): number {
-  const base = new Date(now - daysBack * DAY_MS);
-  const evening = timeOf(base, SNAPSHOT_HOUR, SNAPSHOT_MINUTE).getTime();
+  const evening = timeOf(dayOf(now, daysBack), SNAPSHOT_HOUR, SNAPSHOT_MINUTE).getTime();
   return Math.min(evening, now - LATEST_GAP_MS);
 }
 
@@ -488,7 +496,7 @@ function simulate(days: number, now: number): World {
   };
   for (let index = 0; index < days; index += 1) {
     const takenAt = snapshotTimeOf(now, days - 1 - index);
-    const day = new Date(takenAt);
+    const day = dayOf(now, days - 1 - index);
     const events = [
       ...monthlyEvents(world, day),
       ...weeklyEvents(world, day),
