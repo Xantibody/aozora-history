@@ -180,8 +180,8 @@ export function readExternals(input: ExternalInput): ExternalReading {
     changes: changes
       .filter((change) => !folded.has(change))
       .map((change) => {
-        const amount = rest.get(change) ?? change.externalDelta;
-        return { change, amount, counterparty: counterpartyIn(linesOf(change), amount) };
+        const { amount, taken } = rest.get(change) ?? { amount: change.externalDelta, taken: [] };
+        return { change, amount, counterparty: counterpartyIn(linesOf(change), amount, taken) };
       }),
     pinned: new Set(changes.filter((change) => breakdownIn(linesOf(change), change).length > 0)),
   };

@@ -192,6 +192,31 @@ describe("logEntries", () => {
     expect(statementLines(log).map((line) => line.account?.accountId)).toStrictEqual(["133331"]);
   });
 
+  it("残りの額の相手には、明細の行に出した取引の口座別明細を使わない", () => {
+    // 30,000円減のうち、取り込めたのは7/12のATM出金15,000円だけ。残りの15,000円は
+    // 同じ額でも別の出金で、相手は分からない
+    const wide: BalanceSnapshot[] = [
+      {
+        takenAt: new Date(2026, 6, 11, 9, 0).getTime(),
+        updatedAt: null,
+        accounts: [{ id: "133331", name: "01: お財布", balance: 135_000 }],
+      },
+      {
+        takenAt: new Date(2026, 6, 19, 9, 0).getTime(),
+        updatedAt: null,
+        accounts: [{ id: "133331", name: "01: お財布", balance: 105_000 }],
+      },
+    ];
+    const atm = { ...atmWithdrawal, valueDate: "2026-07-12", amount: -15_000, balance: 120_000 };
+    const statements: StatementEntry[] = [atm, scoped(atm, "133331")];
+
+    const log = logOf({ snapshots: wide, transfers: [], statements, placeAt: dayStart });
+
+    expect(externalLines(log).map((line) => [line.amount, line.counterparty])).toStrictEqual([
+      [-15_000, undefined],
+    ]);
+  });
+
   it("複数口座の動きが同じ区間に重なったら畳まない(どちらの金か決められない)", () => {
     // 同額の出金が2件。どの明細がどちらの口座のものかは読み取れない
     const statements: StatementEntry[] = [

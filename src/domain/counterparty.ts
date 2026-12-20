@@ -76,10 +76,21 @@ export function accountLinesOf(
 /**
  * 口座の外との入出金の相手。つかいわけ口座ごとの明細を取り込めていれば、
  * 自動引落の引落先などが摘要で分かる。区間の明細を金額で1件に絞れたときだけ
- * 摘要を返し、絞れなければ返さない
+ * 摘要を返し、絞れなければ返さない。
+ *
+ * taken は代表口座の明細の行として出した取引。同じ日・同じ額の口座別明細は
+ * その取引のものなので、残りの額の相手には使わない(額が同じでも別の取引)
  */
-export function counterpartyIn({ lines }: IntervalLines, amount: number): string | undefined {
-  const matched = lines.filter(({ line }) => line.amount === amount);
+export function counterpartyIn(
+  { lines }: IntervalLines,
+  amount: number,
+  taken: StatementEntry[],
+): string | undefined {
+  const matched = lines.filter(
+    ({ line }) =>
+      line.amount === amount &&
+      !taken.some((other) => other.valueDate === line.valueDate && other.amount === line.amount),
+  );
   return matched.length === 1 && matched[0].line.remark !== "" ? matched[0].line.remark : undefined;
 }
 

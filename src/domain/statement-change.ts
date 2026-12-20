@@ -186,8 +186,8 @@ function partsOf(folding: Folding): Map<BalanceChange, PlacedStatement[]> {
  * 明細を一部しか取り込めていない区間で、明細の行と残高変動の行が同じ出入りを
  * 2回数えないようにする
  */
-function subtractParts(folding: Folding): Map<BalanceChange, number> {
-  const rest = new Map<BalanceChange, number>();
+function subtractParts(folding: Folding): Map<BalanceChange, Rest> {
+  const rest = new Map<BalanceChange, Rest>();
   for (const [change, lines] of partsOf(folding)) {
     const left = lines.reduce((sum, line) => sum - line.statement.amount, change.externalDelta);
     if (left === 0) {
@@ -196,18 +196,25 @@ function subtractParts(folding: Folding): Map<BalanceChange, number> {
       }
       folding.folded.add(change);
     } else {
-      rest.set(change, left);
+      rest.set(change, { amount: left, taken: lines.map((line) => line.statement) });
     }
   }
   return rest;
+}
+
+/** 明細で一部だけ説明が付いた変動の、説明の付かない残り */
+interface Rest {
+  amount: number;
+  /** 差し引いた明細。明細の行として出るので、残りの額の相手探しからは除く */
+  taken: StatementEntry[];
 }
 
 /** 明細と残高変動の突き合わせの結果 */
 export interface Explained {
   /** 明細で説明が付き、行として出さなくなった変動 */
   folded: Set<BalanceChange>;
-  /** 明細で一部だけ説明が付いた変動と、説明の付かない残りの額 */
-  rest: Map<BalanceChange, number>;
+  /** 明細で一部だけ説明が付いた変動と、その残り */
+  rest: Map<BalanceChange, Rest>;
 }
 
 /**
