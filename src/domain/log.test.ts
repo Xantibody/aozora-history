@@ -192,6 +192,30 @@ describe("logEntries", () => {
     expect(statementLines(log).map((line) => line.account?.accountId)).toStrictEqual(["133331"]);
   });
 
+  it("一部だけを説明した明細の行は、どの残高変動の一部かを持つ", () => {
+    // 区間ごとに、明細の行と残高変動の行を足して残高の差に戻せるようにする
+    const wide: BalanceSnapshot[] = [
+      {
+        takenAt: new Date(2026, 6, 11, 9, 0).getTime(),
+        updatedAt: null,
+        accounts: [{ id: "133331", name: "01: お財布", balance: 135_000 }],
+      },
+      {
+        takenAt: new Date(2026, 6, 19, 9, 0).getTime(),
+        updatedAt: null,
+        accounts: [{ id: "133331", name: "01: お財布", balance: 100_000 }],
+      },
+    ];
+    const atm = { ...atmWithdrawal, valueDate: "2026-07-12", amount: -15_000, balance: 120_000 };
+    const statements: StatementEntry[] = [atm, scoped(atm, "133331")];
+
+    const log = logOf({ snapshots: wide, transfers: [], statements, placeAt: dayStart });
+
+    expect(statementLines(log).map((line) => [line.partOf, line.explains])).toStrictEqual([
+      [externalLines(log)[0]?.change, undefined],
+    ]);
+  });
+
   it("口座の分からない明細は、説明の付かない変動が1つでもその口座から差し引かない", () => {
     // お財布は15,000円の出金と取り込めていない15,000円の入金で残高が動かず、
     // 積立だけが20,000円減った。7/12の出金がどちらの口座のものかは決まらない
