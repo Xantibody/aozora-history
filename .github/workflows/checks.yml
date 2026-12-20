@@ -43,9 +43,9 @@ jobs:
         if: failure()
         with:
           name: firefox-failure-screenshots
-          path: |
-            src/**/__screenshots__/
-            .vitest-attachments/
+          path: .vitest/attachments/
+          # ドットで始まるディレクトリの下は、既定では隠しファイル扱いで上がらない
+          include-hidden-files: true
           if-no-files-found: ignore
 
   build:

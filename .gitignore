@@ -13,6 +13,5 @@ sample/
 .preview/
 profiles/
 
-# ブラウザテストが失敗したときだけ残るスクリーンショット
-.vitest-attachments/
-__screenshots__/
+# Vitestの書き出し先。ブラウザテストが失敗したときのスクリーンショットもここに残る
+.vitest/
