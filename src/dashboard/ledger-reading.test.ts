@@ -1,5 +1,5 @@
 import type { AccountBalance, LogEntry } from "../domain/log.ts";
-import type { BalanceSnapshot, TransferRecord } from "../domain/ledger.ts";
+import type { BalanceChange, BalanceSnapshot, TransferRecord } from "../domain/ledger.ts";
 import { describe, expect, it } from "vitest";
 import { workspaceSummaries, workspaceTotals } from "../domain/ledger.ts";
 import type { DummyData } from "../dev/dummy-data.ts";
@@ -194,6 +194,49 @@ function monthGaps(reading: Reading): string[] {
   });
 }
 
+type StatementRow = Extract<LogEntry, { kind: "statement" }>;
+type ExternalRow = Extract<LogEntry, { kind: "external" }>;
+
+/** その残高変動に数えられた明細の行と外部入出金の行の合計 */
+function externalRowsOf(rows: LogEntry[], change: BalanceChange): number {
+  const statements = rows
+    .filter((entry): entry is StatementRow => entry.kind === "statement")
+    .filter((entry) => entry.explains === change || entry.partOf === change)
+    .reduce((sum, entry) => sum + entry.statement.amount, 0);
+  const externals = rows
+    .filter((entry): entry is ExternalRow => entry.kind === "external" && entry.change === change)
+    .reduce((sum, entry) => sum + entry.amount, 0);
+  return statements + externals;
+}
+
+/** 区間の口座ごとに、ログの行(振替・明細・外部入出金)の合計が残高の差からずれた分 */
+function changeGaps(reading: Reading): string[] {
+  const rows = reading.ledger.log;
+  const transfers = rows.flatMap((entry) => (entry.kind === "transfer" ? [entry.transfer] : []));
+  return reading.ledger.changes.flatMap((change) => {
+    const span = { from: change.fromTakenAt, to: change.toTakenAt };
+    const logged = transferNet(transfers, change.accountId, span) + externalRowsOf(rows, change);
+    return logged === change.delta
+      ? []
+      : [
+          `${stamp(change.toTakenAt)} ${change.accountName} ログ ${signed(logged)} 残高 ${signed(change.delta)}`,
+        ];
+  });
+}
+
+/** 残高記録のあいだに置かれたのに、どの残高変動にも数えられていない明細の行 */
+function uncountedStatements(reading: Reading): string[] {
+  const takenAt = reading.data.ledger.snapshots.map((snapshot) => snapshot.takenAt);
+  const [first, last] = [Math.min(...takenAt), Math.max(...takenAt)];
+  return reading.ledger.log
+    .filter((entry): entry is StatementRow => entry.kind === "statement")
+    .filter((entry) => entry.at > first && entry.at <= last)
+    .filter((entry) => entry.explains === undefined && entry.partOf === undefined)
+    .map(
+      (entry) => `${stamp(entry.at)} ${entry.statement.remark} ${signed(entry.statement.amount)}`,
+    );
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -210,6 +253,16 @@ describe.each(["rich", "dense"] as const)("%s の読み取りの釣り合い", (
       const reading = readDummy(dummyData(scenario, now), now);
 
       expect(unexplainedGaps(reading)).toStrictEqual([]);
+    },
+  );
+
+  it.each(NOWS.map((now) => [stamp(now), now]))(
+    "%s 時点の台帳でも、どの区間の口座もログの行の合計が残高の差と合う",
+    (_label, now) => {
+      const reading = readDummy(dummyData(scenario, now), now);
+
+      expect(changeGaps(reading)).toStrictEqual([]);
+      expect(uncountedStatements(reading)).toStrictEqual([]);
     },
   );
 
