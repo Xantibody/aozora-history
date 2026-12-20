@@ -390,7 +390,9 @@ describe("logEntries", () => {
 
     it("同じ口座の候補から選ぶときも、後の区間の合算に要る明細は取らない", () => {
       // 7/14〜7/16昼は 7/15 の -40,000 と +20,000 で -20,000。7/16昼〜夜は 7/16 の
-      // -20,000 が2件で -40,000。先の区間に 7/16 の1件を当てると、後の区間を説明できなくなる
+      // -20,000 が2件で -40,000。先の区間に 7/16 の1件を当てると、後の区間を説明できなくなる。
+      // 7/15 の入金の取引後の残高が記録とつながらないので、7/16 の明細が昼の記録の前か後かは
+      // 残高からも決まらない
       const account = { id: "133331", name: "01: お財布" };
       const split: BalanceSnapshot[] = [
         { takenAt: new Date(2026, 6, 14, 21, 0).getTime(), balance: 100_000 },
@@ -416,10 +418,60 @@ describe("logEntries", () => {
 
       const log = logEntries({ snapshots: split, transfers: [], statements, placeAt: endOfDay });
 
-      // 先の区間は入金と出金が混ざっていて、今は説明が付かない(#72)。後の区間は 7/16 の2件で付く
+      // 先の区間は区間の決まらない明細が混ざるので、入金と出金を足し合わせられない。
+      // 後の区間は 7/16 の2件で付く
       const external = log.filter((entry) => entry.kind === "external");
       expect(external.map((entry) => entry.change.externalDelta)).toStrictEqual([-20_000]);
     });
+  });
+
+  it("入金と出金が混ざった区間も、残高で区間の決まったその口座の明細の合計で説明する", () => {
+    // 給与と出金が同じ区間に入った。どちらの明細も、取引後の残高から昼の記録より前と分かる
+    const account = { id: "133331", name: "01: お財布" };
+    const split: BalanceSnapshot[] = [
+      { takenAt: new Date(2026, 6, 16, 9, 0).getTime(), balance: 100_000 },
+      { takenAt: new Date(2026, 6, 16, 12, 0).getTime(), balance: 330_000 },
+    ].map(({ takenAt, balance }) => ({
+      takenAt,
+      updatedAt: null,
+      accounts: [{ ...account, balance }],
+    }));
+    const lines: StatementEntry[] = [
+      { ...atmWithdrawal, amount: 250_000, balance: 350_000, remark: "給与" },
+      { ...atmWithdrawal, entryNumber: "0002", balance: 330_000 },
+    ];
+    const statements = [
+      ...lines,
+      ...lines.map((line, index) =>
+        scoped({ ...line, entryNumber: String(index + 1) }, account.id),
+      ),
+    ];
+
+    const log = logEntries({ snapshots: split, transfers: [], statements, placeAt: endOfDay });
+
+    expect(kinds(log)).toStrictEqual(["statement", "statement"]);
+  });
+
+  it("代表口座の明細だけでも、残高記録をはさむ同じ日・同じ額の2件をそれぞれの区間に当てる", () => {
+    // 記録の合計(=代表口座の残高)と明細の取引後の残高を比べると、1件目は昼の記録より前、
+    // 2件目は後に済んだと分かる。日付だけではどちらの明細もどちらの区間にも入りうる
+    const split: BalanceSnapshot[] = [
+      { takenAt: new Date(2026, 6, 16, 9, 0).getTime(), balance: 100_000 },
+      { takenAt: new Date(2026, 6, 16, 12, 0).getTime(), balance: 80_000 },
+      { takenAt: new Date(2026, 6, 16, 21, 0).getTime(), balance: 60_000 },
+    ].map(({ takenAt, balance }) => ({
+      takenAt,
+      updatedAt: null,
+      accounts: [{ id: "133331", name: "01: お財布", balance }],
+    }));
+    const statements = [
+      { ...atmWithdrawal, balance: 80_000 },
+      { ...atmWithdrawal, entryNumber: "0002", balance: 60_000 },
+    ];
+
+    const log = logEntries({ snapshots: split, transfers: [], statements, placeAt: endOfDay });
+
+    expect(kinds(log)).toStrictEqual(["statement", "statement"]);
   });
 
   it("残高変動で説明できない明細は残す(取り込みの穴を隠さない)", () => {

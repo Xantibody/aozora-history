@@ -29,6 +29,26 @@ export interface PlacedStatement {
   explains?: BalanceChange;
   /** 入出金の設定のとおりなら受けたはずの口座。決め手にだけ使う */
   mapped: string | null;
+  /**
+   * 取引が済んでいた最初の残高記録の時刻。明細はその記録で終わる区間の動き。
+   * 最後の記録までに済んでいなければ Infinity、記録の前か後かを残高から
+   * 見分けられなければ null
+   */
+  closesAt: number | null;
+}
+
+/**
+ * 明細がその残高変動の区間の動きか。残高から区間が決まっていればそれに従う。
+ * 決まらなければ起算日で見て、区間の始まりの日から終わりまでに入れば候補にする
+ * (記録と同じ日の明細は、記録の前後どちらの区間にも入りうる)
+ */
+function withinChange(line: PlacedStatement, change: BalanceChange): boolean {
+  if (line.closesAt !== null) {
+    return line.closesAt === change.toTakenAt;
+  }
+  return (
+    startOfDay(line.at) >= startOfDay(change.fromTakenAt) && startOfDay(line.at) <= change.toTakenAt
+  );
 }
 
 const sameSign = (left: number, right: number): boolean => left > 0 === right > 0;
@@ -45,8 +65,7 @@ function freeLines(placed: PlacedStatement[], change: BalanceChange): PlacedStat
     (line) =>
       line.explains === undefined &&
       (line.account === undefined || line.account.accountId === change.accountId) &&
-      startOfDay(line.at) >= startOfDay(change.fromTakenAt) &&
-      startOfDay(line.at) <= change.toTakenAt,
+      withinChange(line, change),
   );
 }
 
@@ -67,11 +86,22 @@ function singleMatch(placed: PlacedStatement[], change: BalanceChange): PlacedSt
   return mapped.length === 1 ? mapped : [];
 }
 
-/** 区間内の同じ向きの明細を合わせてちょうど説明できるなら、その全部 */
+/**
+ * 区間の明細を合わせてちょうど説明できるなら、その全部。
+ *
+ * どの明細も残高からこの区間の動きと決まり、口座別明細からこの口座の動きと
+ * 分かっていれば、入金も出金も足し合わせる(給与と出金が同じ区間に入ったときなど)。
+ * ひとつでも区間か口座が決まっていない明細があれば、同じ向きの明細だけを足す。
+ * 向きの違う明細を足すと、別の区間や別の口座の明細を混ぜても合計がたまたま合いうる
+ */
 function summedMatch(placed: PlacedStatement[], change: BalanceChange): PlacedStatement[] {
-  const lines = freeLines(placed, change).filter((line) =>
-    sameSign(line.statement.amount, change.externalDelta),
+  const free = freeLines(placed, change);
+  const settled = free.every(
+    (line) => line.closesAt === change.toTakenAt && line.account?.accountId === change.accountId,
   );
+  const lines = settled
+    ? free
+    : free.filter((line) => sameSign(line.statement.amount, change.externalDelta));
   const total = lines.reduce((sum, line) => sum + line.statement.amount, 0);
   return lines.length > 0 && total === change.externalDelta ? lines : [];
 }
@@ -83,7 +113,8 @@ const byValueDate = (left: PlacedStatement, right: PlacedStatement): number =>
  * 金額がぴたりと合う明細が複数あり、どれも口座別明細からこの口座の動きと分かって
  * いるなら、起算日のいちばん早い1件。同じ口座の同じ額なので、どれを当てても
  * 並ぶ明細の行は変わらない。当てないと、明細の行と残高変動の行の両方が残り、
- * 同じ出入りを二重に数える(同じ日の同じ額の出金2件のあいだに残高を記録したときなど)。
+ * 同じ出入りを二重に数える(同じ日の同じ額の出金2件のあいだに残高を記録し、
+ * 残高からもどちらが記録の前か決められないときなど)。
  *
  * 推測を含むので、ほかの組み方で説明の付かなかった変動にだけ使う。古い区間の変動から
  * 順に早い明細を当てるので、後の区間でしか使えない明細を先に取ってしまうことはない

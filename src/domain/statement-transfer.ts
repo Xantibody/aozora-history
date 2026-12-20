@@ -1,6 +1,8 @@
 import type { BalanceSnapshot, TransferRecord } from "./ledger.ts";
 import { sortStatementsDesc, valueDateOf } from "./statement.ts";
+import type { StatementBook } from "./statement-interval.ts";
 import type { StatementEntry } from "./statement.ts";
+import { settlementIn } from "./statement-interval.ts";
 
 /**
  * 口座別明細に残った、つかいわけ口座間の振替。
@@ -160,43 +162,6 @@ function linesByAccount(statements: StatementEntry[]): Map<string, StatementEntr
   return byAccount;
 }
 
-/** 口座の明細が count 件済んだ時点の残高 */
-function balanceAfter(lines: StatementEntry[], count: number): number {
-  const [first] = lines;
-  return count === 0 ? first.balance - first.amount : lines[count - 1].balance;
-}
-
-/**
- * 残高記録の時点で、口座の明細が何件まで済んでいたか。
- *
- * 明細は起算日しか持たず、記録と同じ日の明細が記録の前か後かは日付では
- * 分からない。明細は1件ごとに取引後の残高を持つので、記録の残高と合う位置を
- * その日の明細の前後から探す。合う位置が1つに決まらなければ
- * (取り込めていない明細がある、同じ残高を行き来した)言い切らない
- */
-function settledCount(lines: StatementEntry[], day: string, balance: number): number | null {
-  const before = lines.filter((line) => line.valueDate < day).length;
-  const through = lines.filter((line) => line.valueDate <= day).length;
-  const counts = Array.from({ length: through - before + 1 }, (_slot, offset) => before + offset);
-  const matched = counts.filter((count) => balanceAfter(lines, count) === balance);
-  return matched.length === 1 ? matched[0] : null;
-}
-
-/** その残高記録の時点で、明細の取引が済んでいたか。見分けられなければ null */
-function settledBy(
-  snapshot: BalanceSnapshot,
-  lines: StatementEntry[],
-  line: AccountLine,
-): boolean | null {
-  const day = valueDateOf(snapshot.takenAt);
-  if (day !== line.valueDate) {
-    return day > line.valueDate;
-  }
-  const account = snapshot.accounts.find((candidate) => candidate.id === line.accountId);
-  const settled = account === undefined ? null : settledCount(lines, day, account.balance);
-  return settled === null ? null : lines.indexOf(line) < settled;
-}
-
 /**
  * 振替を置く時刻。取引が済んでいた最初の残高記録までの区間に入れ、その日の
  * 終わり(区間がその日のうちに閉じるなら記録の時刻)に置く。
@@ -207,12 +172,11 @@ function settledBy(
  */
 function placedAt(
   snapshots: BalanceSnapshot[],
-  lines: StatementEntry[],
+  closing: number | null,
   line: AccountLine,
 ): number | null {
-  const index = snapshots.findIndex((snapshot) => settledBy(snapshot, lines, line) !== false);
-  return index > 0 && settledBy(snapshots[index], lines, line) === true
-    ? Math.min(snapshots[index].takenAt, endOfDay(line.valueDate))
+  return closing !== null && closing > 0 && closing < snapshots.length
+    ? Math.min(snapshots[closing].takenAt, endOfDay(line.valueDate))
     : null;
 }
 
@@ -223,8 +187,15 @@ export function unrecordedTransfers(
   statements: StatementEntry[],
 ): TransferRecord[] {
   const byAccount = linesByAccount(statements);
-  const lineAt = (line: AccountLine): number | null =>
-    placedAt(snapshots, byAccount.get(line.accountId) ?? [], line);
+  const closingOf = settlementIn(snapshots);
+  const lineAt = (line: AccountLine): number | null => {
+    const book: StatementBook = {
+      lines: byAccount.get(line.accountId) ?? [],
+      balanceIn: (snapshot) =>
+        snapshot.accounts.find((account) => account.id === line.accountId)?.balance,
+    };
+    return placedAt(snapshots, closingOf(book, line), line);
+  };
   const found = statementPairs(statements, namesById(snapshots)).flatMap((pair) => {
     // 取り消してやり直した振替では、片方の口座の残高が同じ値を行き来して
     // その口座の明細からは決まらない。同じ取引なので、もう片方で決まればよい

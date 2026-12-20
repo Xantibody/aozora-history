@@ -1,12 +1,14 @@
 import type { BalanceChange, BalanceSnapshot, TransferRecord } from "./ledger.ts";
 import type { PlacedStatement, StatementScope } from "./statement-change.ts";
-import { primaryStatements, valueDateOf } from "./statement.ts";
+import { primaryStatements, sortStatementsDesc, valueDateOf } from "./statement.ts";
+import type { StatementBook } from "./statement-interval.ts";
 import type { StatementEntry } from "./statement.ts";
 import type { TranMapping } from "./tran-mapping.ts";
 import { counterparty } from "./counterparty.ts";
 import { detectBalanceChanges } from "./ledger.ts";
 import { foldExplained } from "./statement-change.ts";
 import { mappedAccount } from "./tran-mapping.ts";
+import { settlementIn } from "./statement-interval.ts";
 
 /** その取引の前後で、口座の残高がいくらからいくらになったか */
 export interface AccountBalance {
@@ -116,22 +118,55 @@ function accountFromStatements(
   return soleAccount(pairs) ?? soleAccount(sameRemark) ?? confirmed;
 }
 
+/**
+ * 代表口座の明細の列。代表口座の残高はつかいわけ口座の合計なので、残高記録では
+ * 全口座の残高の和がその時点の代表口座の残高になる
+ */
+function primaryBook(statements: StatementEntry[]): StatementBook {
+  return {
+    lines: sortStatementsDesc(primaryStatements(statements)).toReversed(),
+    balanceIn: (snapshot) => snapshot.accounts.reduce((sum, account) => sum + account.balance, 0),
+  };
+}
+
+/** 代表口座の明細ごとに、取引が済んでいた最初の残高記録の時刻を引く関数 */
+function closingTimeOf(input: LogInput): (statement: StatementEntry) => number | null {
+  const book = primaryBook(input.statements);
+  const closingOf = settlementIn(input.snapshots);
+  return (statement) => {
+    const closing = closingOf(book, statement);
+    if (closing === null) {
+      return null;
+    }
+    return input.snapshots[closing]?.takenAt ?? Number.POSITIVE_INFINITY;
+  };
+}
+
+/** 明細がどのつかいわけ口座の動きか。入出金の設定が指す口座は決め手として別に持つ */
+function scopeOf(
+  input: LogInput,
+  names: Map<string, string>,
+  statement: StatementEntry,
+): Pick<PlacedStatement, "account" | "mapped"> {
+  const mapped =
+    input.tranMapping === undefined || input.tranMapping === null
+      ? null
+      : mappedAccount(input.tranMapping, statement);
+  const accountId = accountFromStatements(statement, input.statements, mapped);
+  const account =
+    accountId === null ? undefined : { accountId, accountName: names.get(accountId) ?? accountId };
+  return { account, mapped };
+}
+
 function placeStatements(input: LogInput): PlacedStatement[] {
   const names = accountNames(input.snapshots);
+  const closingTime = closingTimeOf(input);
   const placed: PlacedStatement[] = [];
   for (const statement of primaryStatements(input.statements)) {
     const at = input.placeAt(statement.valueDate);
     if (at !== null) {
-      const mapped =
-        input.tranMapping === undefined || input.tranMapping === null
-          ? null
-          : mappedAccount(input.tranMapping, statement);
-      const accountId = accountFromStatements(statement, input.statements, mapped);
-      const account =
-        accountId === null
-          ? undefined
-          : { accountId, accountName: names.get(accountId) ?? accountId };
-      placed.push({ statement, at, account, mapped });
+      const closesAt = closingTime(statement);
+      placed.push({ statement, at, ...scopeOf(input, names, statement), closesAt });
     }
   }
   return placed;
