@@ -39,6 +39,8 @@ export interface ExternalInput {
 /** 代表口座の明細で説明の付かなかった残高変動 */
 interface ExternalChange {
   change: BalanceChange;
+  /** 外部入出金の行に出す額。代表口座の明細で一部だけ説明が付いたときは、その残り */
+  amount: number;
   /** 口座別明細から分かった相手(引落先など)の摘要。分からなければ無い */
   counterparty: string | undefined;
 }
@@ -172,12 +174,15 @@ export function readExternals(input: ExternalInput): ExternalReading {
   const changes = input.changes.filter((change) => change.externalDelta !== 0);
   const placed = placeStatements(input);
   const linesOf = accountLinesOf(input.snapshots, input.statements);
-  const folded = foldExplained(changes, placed);
+  const { folded, rest } = foldExplained(changes, placed);
   return {
     statements: placed,
     changes: changes
       .filter((change) => !folded.has(change))
-      .map((change) => ({ change, counterparty: counterpartyIn(linesOf(change), change) })),
+      .map((change) => {
+        const { amount, taken } = rest.get(change) ?? { amount: change.externalDelta, taken: [] };
+        return { change, amount, counterparty: counterpartyIn(linesOf(change), amount, taken) };
+      }),
     pinned: new Set(changes.filter((change) => breakdownIn(linesOf(change), change).length > 0)),
   };
 }

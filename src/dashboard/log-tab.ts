@@ -123,7 +123,7 @@ function filterChips(ctx: RenderContext): HTMLElement {
 /** 口座の外と出入りした額だけ。振替は口座間の移動なので日計に含めない */
 function dayFlow(entry: LogEntry): number {
   if (entry.kind === "external") {
-    return entry.change.externalDelta;
+    return entry.amount;
   }
   return entry.kind === "statement" ? entry.statement.amount : 0;
 }

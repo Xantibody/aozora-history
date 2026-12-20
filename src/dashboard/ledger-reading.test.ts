@@ -79,7 +79,7 @@ function entryLine(reading: Reading, entry: Exclude<LogEntry, { kind: "snapshot"
   if (entry.kind === "external") {
     const { change } = entry;
     const other = counterpartyName(entry);
-    return `${stamp(entry.at)} 外部 ${change.accountName} ${signed(change.externalDelta)} 相手 ${other}${memoText}`;
+    return `${stamp(entry.at)} 外部 ${change.accountName} ${signed(entry.amount)} 相手 ${other}${memoText}`;
   }
   const { statement, account, balance } = entry;
   const owner = account?.accountName ?? "?";
@@ -174,7 +174,7 @@ function unexplainedGaps(reading: Reading): string[] {
 /** 口座の外との出入りとしてログに出る額。日の見出しの合計と同じ数え方(log-tab.ts) */
 function flowOf(entry: LogEntry): number {
   if (entry.kind === "external") {
-    return entry.change.externalDelta;
+    return entry.amount;
   }
   return entry.kind === "statement" ? entry.statement.amount : 0;
 }

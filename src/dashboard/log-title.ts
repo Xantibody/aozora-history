@@ -76,7 +76,7 @@ function externalTitle(
   const { change } = entry;
   const account = accountName(ctx, { id: change.accountId, name: change.accountName });
   const other = otherParty(ctx, counterpartyName(entry));
-  return change.externalDelta > 0 ? [other, arrow(), account] : [account, arrow(), other];
+  return entry.amount > 0 ? [other, arrow(), account] : [account, arrow(), other];
 }
 
 /**
