@@ -5,6 +5,7 @@ import {
   LAST_SYNCED_KEY,
   LEDGER_KEYS,
   REGULAR_TRANSFERS_KEY,
+  SYNC_FAILURE_KEY,
 } from "../infrastructure/storage.ts";
 import type { DashboardData, DashboardHandlers } from "./render.ts";
 import {
@@ -122,6 +123,7 @@ function watchStorage(app: AppContext): void {
     const watched = [
       ...LEDGER_KEYS,
       LAST_SYNCED_KEY,
+      SYNC_FAILURE_KEY,
       AUTO_TRANSFERS_KEY,
       REGULAR_TRANSFERS_KEY,
       LAST_COLLECT_KEY,
@@ -134,7 +136,7 @@ function watchStorage(app: AppContext): void {
 }
 
 // 起動時に他端末の記録を取り込む。取り込んだ変更は上の購読が拾って再描画する。
-// 失敗は致命的でないため無視する(backgroundの自動同期や「今すぐ同期」で回復できる)
+// 失敗は同期の手順が残し、上の購読が拾って画面に出すので、ここでは何もしない
 async function initialSync(store: HistoryStore, data: DashboardData): Promise<void> {
   if (data.syncConfig === null) {
     return;

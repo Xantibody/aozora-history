@@ -25,6 +25,7 @@ export async function loadDashboardData(store: HistoryStore): Promise<DashboardD
     deletions,
     syncConfig,
     lastSyncedAt,
+    syncFailure,
     debugMode,
     theme,
     lastCollect,
@@ -39,6 +40,7 @@ export async function loadDashboardData(store: HistoryStore): Promise<DashboardD
     store.loadDeletions(),
     store.loadSyncConfig(),
     store.syncStatus.loadLastSyncedAt(),
+    store.syncStatus.loadSyncFailure(),
     store.loadDebugMode(),
     store.loadTheme(),
     store.loadLastCollect(),
@@ -54,6 +56,7 @@ export async function loadDashboardData(store: HistoryStore): Promise<DashboardD
     deletions,
     syncConfig,
     lastSyncedAt,
+    syncFailure,
     debugMode,
     theme: toThemePreference(theme),
     lastCollect,
@@ -85,12 +88,14 @@ export interface StoredState {
   regularTransfers: DashboardData["regularTransfers"];
   tranMapping: DashboardData["tranMapping"];
   syncedAt: number | null;
+  syncFailure: DashboardData["syncFailure"];
   lastCollect: DashboardData["lastCollect"];
 }
 
 export function sameAsShown(data: DashboardData, stored: StoredState): boolean {
   return (
     stored.syncedAt === data.lastSyncedAt &&
+    JSON.stringify(stored.syncFailure) === JSON.stringify(data.syncFailure) &&
     JSON.stringify(stored.ledger) === JSON.stringify(currentLedger(data)) &&
     JSON.stringify(stored.autoTransfers) === JSON.stringify(data.autoTransfers) &&
     JSON.stringify(stored.regularTransfers) === JSON.stringify(data.regularTransfers) &&
@@ -100,16 +105,25 @@ export function sameAsShown(data: DashboardData, stored: StoredState): boolean {
 }
 
 export async function loadStoredState(store: HistoryStore): Promise<StoredState> {
-  const [ledger, autoTransfers, regularTransfers, tranMapping, syncedAt, lastCollect] =
+  const [ledger, autoTransfers, regularTransfers, tranMapping, syncedAt, syncFailure, lastCollect] =
     await Promise.all([
       store.loadLedger(),
       store.loadAutoTransfers(),
       store.loadRegularTransfers(),
       store.loadTranMapping(),
       store.syncStatus.loadLastSyncedAt(),
+      store.syncStatus.loadSyncFailure(),
       store.loadLastCollect(),
     ]);
-  return { ledger, autoTransfers, regularTransfers, tranMapping, syncedAt, lastCollect };
+  return {
+    ledger,
+    autoTransfers,
+    regularTransfers,
+    tranMapping,
+    syncedAt,
+    syncFailure,
+    lastCollect,
+  };
 }
 
 export function applyStored(data: DashboardData, stored: StoredState): void {
@@ -118,6 +132,7 @@ export function applyStored(data: DashboardData, stored: StoredState): void {
   data.regularTransfers = stored.regularTransfers;
   data.tranMapping = stored.tranMapping;
   data.lastSyncedAt = stored.syncedAt;
+  data.syncFailure = stored.syncFailure;
   data.lastCollect = stored.lastCollect;
 }
 

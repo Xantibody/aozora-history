@@ -1305,6 +1305,27 @@ describe("renderDashboard", () => {
       );
     });
 
+    it("同期に失敗していたら、最終同期の代わりに失敗と時刻を出し、内容は指すと読める", () => {
+      const failedAt = latestAt + DAY;
+      const message =
+        "R2への保存に失敗しました: HTTP 403 AccessDenied\nAPIトークンの権限を確認してください";
+      render(
+        root,
+        data({
+          syncConfig: config,
+          lastSyncedAt: latestAt,
+          syncFailure: { at: failedAt, message },
+        }),
+        () => failedAt,
+      );
+
+      const failed = root.querySelector<HTMLElement>(".freshness .sync-failed")!;
+      expect(failed.textContent).toBe(`同期失敗 ${shortDateTime(failedAt)}`);
+      expect(failed.title).toBe(message);
+      expect(root.querySelector(".freshness .last-synced")).toBeNull();
+      expect(root.querySelector(".freshness .sync-ok")).toBeNull();
+    });
+
     it("同期設定はあるがまだ同期していなければその旨を表示する", () => {
       render(root, data({ syncConfig: config }), () => latestAt);
 
@@ -1414,6 +1435,20 @@ describe("renderDashboard", () => {
         accessKeyId: "ak",
         secretAccessKey: "sk",
       });
+    });
+
+    it("同期に失敗していたら、失敗の時刻と内容を出す", () => {
+      const failure = {
+        at: Date.UTC(2026, 11, 20, 10, 30),
+        message:
+          "R2への保存に失敗しました: HTTP 403 AccessDenied\nAPIトークンの権限を確認してください",
+      };
+      render(root, data({ syncConfig: savedConfig, syncFailure: failure }));
+      openSettings();
+
+      expect(root.querySelector(".sync .sync-status.sync-failure")!.textContent).toBe(
+        `同期失敗 ${shortDateTime(failure.at)}\n${failure.message}`,
+      );
     });
 
     it("今すぐ同期を押すと結果を表示する", async () => {

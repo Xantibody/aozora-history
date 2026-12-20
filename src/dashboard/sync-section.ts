@@ -9,6 +9,7 @@ import {
   LINK,
   MUTED,
   SUCCESS,
+  WARNING,
   el,
   section,
 } from "./dom.ts";
@@ -245,6 +246,19 @@ function connectionDetails(ctx: RenderContext): HTMLElement {
   return details;
 }
 
+/** 結果の表示。押した操作の結果を先に出し、なければ残っている同期の失敗を出す */
+function syncMessage(ctx: RenderContext): HTMLElement {
+  const failure = ctx.data.syncFailure;
+  if (ctx.state.syncStatus !== "" || failure === null) {
+    return el("p", `sync-status min-h-[1.2em] whitespace-pre-line ${MUTED}`, ctx.state.syncStatus);
+  }
+  return el(
+    "p",
+    `sync-status sync-failure text-sm whitespace-pre-line ${WARNING}`,
+    `同期失敗 ${formatShortDateTime(failure.at)}\n${failure.message}`,
+  );
+}
+
 export function syncSection(ctx: RenderContext): HTMLElement {
   const node = section("sync", "同期");
   const head = el("div", "flex flex-wrap items-start justify-between gap-3");
@@ -252,6 +266,6 @@ export function syncSection(ctx: RenderContext): HTMLElement {
   state.append(syncStatusRow(ctx), recordStateRow(ctx));
   head.append(state, syncNowButton(ctx));
   node.append(head, connectionDetails(ctx));
-  node.append(el("p", `sync-status min-h-[1.2em] ${MUTED}`, ctx.state.syncStatus));
+  node.append(syncMessage(ctx));
   return node;
 }

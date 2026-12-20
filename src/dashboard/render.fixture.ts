@@ -164,6 +164,7 @@ export function data(overrides: Partial<DashboardData> = {}): DashboardData {
     deletions: {},
     syncConfig: null,
     lastSyncedAt: null,
+    syncFailure: null,
     debugMode: false,
     theme: "system",
     lastCollect: null,

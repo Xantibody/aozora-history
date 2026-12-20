@@ -6,7 +6,7 @@ export const LAST_SYNCED_KEY = "lastSyncedAt";
 /** 最後に同期したR2の版。同上の理由でLEDGER_KEYSに含めない */
 const SYNCED_VERSION_KEY = "syncedVersion";
 /** 最後の同期の失敗。backgroundの自動同期は画面を持たないので、ダッシュボードがここを読んで出す */
-const SYNC_FAILURE_KEY = "syncFailure";
+export const SYNC_FAILURE_KEY = "syncFailure";
 
 /** 同期の失敗。次に同期できたら消える */
 export interface SyncFailure {

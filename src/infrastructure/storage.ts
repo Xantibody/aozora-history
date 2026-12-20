@@ -13,7 +13,7 @@ import type { TranMapping } from "../domain/tran-mapping.ts";
 import { mergeStatements } from "../domain/statement.ts";
 
 export type { Comments } from "../domain/comments.ts";
-export { LAST_SYNCED_KEY } from "./sync-status.ts";
+export { LAST_SYNCED_KEY, SYNC_FAILURE_KEY } from "./sync-status.ts";
 
 export interface StorageArea {
   get: (key: string) => Promise<Record<string, unknown>>;

@@ -33,6 +33,25 @@ function syncMark(): HTMLElement {
   return mark;
 }
 
+function failedMark(): HTMLElement {
+  const mark = el("span", `sync-failed-mark shrink-0 ${WARNING}`);
+  mark.append(icon("triangle-alert", STATUS_ICON_SIZE));
+  return mark;
+}
+
+type SyncFailure = NonNullable<RenderContext["data"]["syncFailure"]>;
+
+/** 同期の失敗。ヘッダーには時刻だけを出し、内容は指したときと設定画面で読む */
+function syncFailedEl(failure: SyncFailure): HTMLElement {
+  const node = el(
+    "span",
+    `sync-failed font-medium ${WARNING}`,
+    `同期失敗 ${formatShortDateTime(failure.at)}`,
+  );
+  node.title = failure.message;
+  return node;
+}
+
 function lastSyncedEl(lastSyncedAt: number | null): HTMLElement {
   return el(
     "span",
@@ -42,8 +61,10 @@ function lastSyncedEl(lastSyncedAt: number | null): HTMLElement {
 }
 
 function freshnessParts(ctx: RenderContext, latest: number): HTMLElement[] {
+  // 同期をやめた端末に、やめる前の失敗を出し続けない
+  const failure = ctx.data.syncConfig === null ? null : ctx.data.syncFailure;
   const parts = [
-    syncMark(),
+    failure === null ? syncMark() : failedMark(),
     el("span", "latest-record max-sm:hidden", `最終記録 ${formatShortDateTime(latest)}`),
   ];
   if (ctx.data.syncConfig === null) {
@@ -52,7 +73,7 @@ function freshnessParts(ctx: RenderContext, latest: number): HTMLElement[] {
   return [
     ...parts,
     el("span", "freshness-separator max-sm:hidden", " · "),
-    lastSyncedEl(ctx.data.lastSyncedAt),
+    failure === null ? lastSyncedEl(ctx.data.lastSyncedAt) : syncFailedEl(failure),
   ];
 }
 
