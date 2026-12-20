@@ -1,6 +1,6 @@
+import { sortStatementsDesc, valueDateOf } from "./statement.ts";
 import type { BalanceSnapshot } from "./ledger.ts";
 import type { StatementEntry } from "./statement.ts";
-import { valueDateOf } from "./statement.ts";
 
 /**
  * 明細の取引が、どの残高記録までに済んでいたか。
@@ -17,6 +17,24 @@ export interface StatementBook {
   lines: StatementEntry[];
   /** その記録での口座の残高。記録にその口座が無ければ undefined */
   balanceIn: (snapshot: BalanceSnapshot) => number | undefined;
+}
+
+/** つかいわけ口座ごとの明細の列。残高は、残高記録のその口座の残高と比べる */
+export function accountBooks(statements: StatementEntry[]): Map<string, StatementBook> {
+  const books = new Map<string, StatementBook>();
+  for (const line of sortStatementsDesc(statements).toReversed()) {
+    const { accountId } = line;
+    if (accountId !== undefined) {
+      const book = books.get(accountId) ?? {
+        lines: [],
+        balanceIn: (snapshot: BalanceSnapshot): number | undefined =>
+          snapshot.accounts.find((account) => account.id === accountId)?.balance,
+      };
+      book.lines.push(line);
+      books.set(accountId, book);
+    }
+  }
+  return books;
 }
 
 /** 口座の明細が count 件済んだ時点の残高 */

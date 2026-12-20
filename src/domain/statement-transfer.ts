@@ -1,8 +1,7 @@
 import type { BalanceSnapshot, TransferRecord } from "./ledger.ts";
-import { sortStatementsDesc, valueDateOf } from "./statement.ts";
-import type { StatementBook } from "./statement-interval.ts";
+import { accountBooks, settlementIn } from "./statement-interval.ts";
 import type { StatementEntry } from "./statement.ts";
-import { settlementIn } from "./statement-interval.ts";
+import { valueDateOf } from "./statement.ts";
 
 /**
  * 口座別明細に残った、つかいわけ口座間の振替。
@@ -149,19 +148,6 @@ function endOfDay(valueDate: string): number {
   return new Date(year, month - 1, day + 1).getTime() - 1;
 }
 
-/** つかいわけ口座ごとの明細を、起きた順に */
-function linesByAccount(statements: StatementEntry[]): Map<string, StatementEntry[]> {
-  const byAccount = new Map<string, StatementEntry[]>();
-  for (const line of sortStatementsDesc(statements).toReversed()) {
-    if (line.accountId !== undefined) {
-      const lines = byAccount.get(line.accountId) ?? [];
-      lines.push(line);
-      byAccount.set(line.accountId, lines);
-    }
-  }
-  return byAccount;
-}
-
 /**
  * 振替を置く時刻。取引が済んでいた最初の残高記録までの区間に入れ、その日の
  * 終わり(区間がその日のうちに閉じるなら記録の時刻)に置く。
@@ -186,15 +172,11 @@ export function unrecordedTransfers(
   transfers: TransferRecord[],
   statements: StatementEntry[],
 ): TransferRecord[] {
-  const byAccount = linesByAccount(statements);
+  const books = accountBooks(statements);
   const closingOf = settlementIn(snapshots);
   const lineAt = (line: AccountLine): number | null => {
-    const book: StatementBook = {
-      lines: byAccount.get(line.accountId) ?? [],
-      balanceIn: (snapshot) =>
-        snapshot.accounts.find((account) => account.id === line.accountId)?.balance,
-    };
-    return placedAt(snapshots, closingOf(book, line), line);
+    const book = books.get(line.accountId);
+    return book === undefined ? null : placedAt(snapshots, closingOf(book, line), line);
   };
   const found = statementPairs(statements, namesById(snapshots)).flatMap((pair) => {
     // 取り消してやり直した振替では、片方の口座の残高が同じ値を行き来して
