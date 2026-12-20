@@ -16,7 +16,7 @@ function withinDays(statement: StatementEntry, change: BalanceChange): boolean {
 }
 
 /** 口座の明細1件と、それが済んでいた最初の残高記録の時刻(決まらなければ null) */
-export interface ClosedLine {
+interface ClosedLine {
   line: StatementEntry;
   closesAt: number | null;
 }
@@ -45,6 +45,13 @@ function closedBooks(
   return books;
 }
 
+/** 残高変動の区間に入る口座別明細と、その直前の明細 */
+export interface IntervalLines {
+  lines: ClosedLine[];
+  /** 区間の最初の明細の1つ前。区間より前の明細を取り込めていなければ無い */
+  previous: ClosedLine | undefined;
+}
+
 /**
  * 残高変動の口座・区間に入る口座別明細を引く関数。
  *
@@ -54,12 +61,16 @@ function closedBooks(
 export function accountLinesOf(
   snapshots: BalanceSnapshot[],
   statements: StatementEntry[],
-): (change: BalanceChange) => ClosedLine[] {
+): (change: BalanceChange) => IntervalLines {
   const books = closedBooks(snapshots, statements);
-  return (change) =>
-    (books.get(change.accountId) ?? []).filter(({ line, closesAt }) =>
+  return (change) => {
+    const book = books.get(change.accountId) ?? [];
+    const lines = book.filter(({ line, closesAt }) =>
       closesAt === null ? withinDays(line, change) : closesAt === change.toTakenAt,
     );
+    const first = lines.length > 0 ? book.indexOf(lines[0]) : -1;
+    return { lines, previous: first > 0 ? book[first - 1] : undefined };
+  };
 }
 
 /**
@@ -67,20 +78,43 @@ export function accountLinesOf(
  * 自動引落の引落先などが摘要で分かる。区間の明細を金額で1件に絞れたときだけ
  * 摘要を返し、絞れなければ返さない
  */
-export function counterpartyIn(lines: ClosedLine[], change: BalanceChange): string | undefined {
+export function counterpartyIn(
+  { lines }: IntervalLines,
+  change: BalanceChange,
+): string | undefined {
   const matched = lines.filter(({ line }) => line.amount === change.externalDelta);
   return matched.length === 1 && matched[0].line.remark !== "" ? matched[0].line.remark : undefined;
 }
 
 /**
+ * 区間より前に済んだ明細から、区間の明細まで残高が途切れずにつながっているか。
+ * 銀行は直近の明細しか返さないので、取り込めた明細が区間の途中から始まることがある。
+ * そのときの合計は、抜けた明細があっても差額とたまたま合いうる
+ */
+function coversOpening({ lines, previous }: IntervalLines, change: BalanceChange): boolean {
+  if (previous?.closesAt === null || previous === undefined) {
+    return false;
+  }
+  const run = [previous, ...lines].map(({ line }) => line);
+  return (
+    previous.closesAt <= change.fromTakenAt &&
+    run.every((line, index) => index === 0 || run[index - 1].balance === line.balance - line.amount)
+  );
+}
+
+/**
  * 区間の口座別明細のうち、口座の外との出入りで、合わせてちょうどこの変動に
  * なるもの。合わなければ空。振替の明細は除く(数えた振替は変動から差し引いてある)。
+ *
  * 区間が残高から決まらない明細が混ざれば空にする。起算日だけで区間に入れた明細は
- * 隣の区間の動きかもしれず、合計がたまたま合っても内訳とは言えない
+ * 隣の区間の動きかもしれず、合計がたまたま合っても内訳とは言えない。
+ * 区間の始まりまで明細を取り込めていなければ、やはり空にする
  */
-export function breakdownIn(lines: ClosedLine[], change: BalanceChange): StatementEntry[] {
+export function breakdownIn(interval: IntervalLines, change: BalanceChange): StatementEntry[] {
+  const { lines } = interval;
   const settled = lines.every(({ closesAt }) => closesAt === change.toTakenAt);
   const outside = lines.map(({ line }) => line).filter((line) => !isTransferLine(line));
   const total = outside.reduce((sum, line) => sum + line.amount, 0);
-  return settled && outside.length > 0 && total === change.externalDelta ? outside : [];
+  const complete = settled && coversOpening(interval, change);
+  return complete && outside.length > 0 && total === change.externalDelta ? outside : [];
 }

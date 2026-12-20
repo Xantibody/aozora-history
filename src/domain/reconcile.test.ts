@@ -304,10 +304,17 @@ describe("振替の拾い直し", () => {
 
   it("同じ区間で同じ額が出入りしても、口座別明細に外との出入りとして載っていれば振替に組まない", () => {
     // 口座別明細は口座間の振替を「振替 <相手の口座名>」として載せる。
-    // どちらの明細もそうではないので、外との出入りが同じ額で重なっただけ
+    // どちらの明細もそうではないので、外との出入りが同じ額で重なっただけ。
+    // どちらの口座も、区間の前からの明細を取り込めている
     const statements = [
-      ...accountLines(WALLET.id, [["2026-12-14", -10_000, 20_000, "ATM"]]),
-      ...accountLines(SAVINGS.id, [["2026-12-15", 10_000, 60_000, "振込 サンプル"]]),
+      ...accountLines(WALLET.id, [
+        ["2026-12-10", 30_000, 30_000, "振込 サンプル"],
+        ["2026-12-14", -10_000, 20_000, "ATM"],
+      ]),
+      ...accountLines(SAVINGS.id, [
+        ["2026-12-10", 50_000, 50_000, "振込 サンプル"],
+        ["2026-12-15", 10_000, 60_000, "振込 サンプル"],
+      ]),
     ];
 
     const result = readLedger({ snapshots: crossing, transfers: [], statements }, NOW);
@@ -425,5 +432,23 @@ describe("振替の拾い直し", () => {
 
     expect(transfersIn(log)).toStrictEqual(["1→2:100"]);
     expect(log.filter((entry) => entry.kind === "external")).toStrictEqual([]);
+  });
+
+  it("区間の途中からしか取り込めていない口座別明細の合計は、差額の内訳にしない", () => {
+    // お財布は積立へ100円振り替え、100円の振込を受け、50円ずつ2回下ろした。
+    // 銀行は直近の明細しか返さず、取り込めたのは最後の出金2件だけ。
+    // 2件の合計(-100円)はお財布の差額と同じ額になる
+    const statements = accountLines(WALLET.id, [
+      ["2026-12-15", -50, 950, "ATM"],
+      ["2026-12-15", -50, 900, "ATM"],
+    ]);
+    const snapshots = [
+      snapshot(december(12, 9, 0), { "1": 1000, "2": 1000 }),
+      snapshot(december(16, 9, 0), { "1": 900, "2": 1100 }),
+    ];
+
+    const { log } = readLedger({ snapshots, transfers: [], statements }, NOW);
+
+    expect(transfersIn(log)).toStrictEqual(["1→2:100"]);
   });
 });
