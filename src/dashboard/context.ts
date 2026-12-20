@@ -54,7 +54,9 @@ export interface UiState {
   /** ログと残高スナップショット一覧の、いま並べている件数 */
   logPaging: Paging;
   snapshotPaging: Paging;
+  /** 同期の欄で押した操作の結果と、その時刻。より後の同期の失敗には譲る */
   syncStatus: string;
+  syncStatusAt: number;
   importStatus: string;
   /** 検索パレットの開閉と入力中のクエリ。テーマと違い保存しない(開き直したらリセット) */
   searchOpen: boolean;
@@ -86,6 +88,7 @@ export function initialUiState(now: () => number = Date.now): UiState {
     logPaging: initialPaging(),
     snapshotPaging: initialPaging(),
     syncStatus: "",
+    syncStatusAt: 0,
     importStatus: "",
     searchOpen: false,
     searchQuery: "",

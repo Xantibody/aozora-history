@@ -35,9 +35,11 @@ async function syncNow(store: HistoryStore, data: DashboardData): Promise<string
     const merged = await syncWithR2(store, client);
     applyLedger(data, merged);
     return `同期しました（スナップショット${merged.snapshots.length}件・振替${merged.transfers.length}件）`;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return `同期に失敗しました: ${message}`;
+  } catch {
+    // 失敗は同期の手順が残す。結果の欄に写すと、あとの同期が成功しても残り続けるので、
+    // 残った失敗を読み直して出すだけにする
+    data.syncFailure = await store.syncStatus.loadSyncFailure();
+    return "";
   }
 }
 

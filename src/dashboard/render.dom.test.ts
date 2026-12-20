@@ -23,6 +23,15 @@ import type { RegularTransferSetting } from "../domain/regular-transfer.ts";
 import type { StatementEntry } from "../domain/statement.ts";
 import type { SyncConfig } from "../infrastructure/r2client.ts";
 
+/** when に起きた、R2側の障害による同期の失敗 */
+function failureAt(when: number): NonNullable<DashboardData["syncFailure"]> {
+  return {
+    at: when,
+    summary: "R2への保存に失敗: R2側の障害",
+    detail: "PUT https://abc.r2.cloudflarestorage.com/b/k.json -> HTTP 503",
+  };
+}
+
 describe("renderDashboard", () => {
   const root = document.createElement("div");
 
@@ -1496,6 +1505,77 @@ describe("renderDashboard", () => {
       });
 
       expect(onSyncNow).toHaveBeenCalledWith();
+    });
+
+    describe("押した操作の結果と、残っている同期の失敗", () => {
+      const at = Date.UTC(2026, 6, 27, 0, 0);
+
+      function clickSyncNow(): void {
+        root.querySelector<HTMLButtonElement>(".sync button.sync-now")!.click();
+      }
+
+      function statusText(): string {
+        return root.querySelector(".sync .sync-status")!.textContent;
+      }
+
+      // 画面を開いたままでも、あとの自動同期の失敗が前の「同期しました」に隠れない
+      it("操作の結果より後に失敗したら、結果を消して失敗を出す", async () => {
+        let clock = at;
+        const shown = data({ syncConfig: savedConfig });
+        const { redraw } = render(root, shown, () => clock);
+        openSettings();
+        clickSyncNow();
+        await vi.waitFor(() => {
+          expect(statusText()).toBe("同期しました");
+        });
+
+        clock = at + 1000;
+        shown.syncFailure = failureAt(clock);
+        redraw();
+
+        expect(statusText()).toBe("");
+        expect(root.querySelector(".sync .sync-failure-summary")).not.toBeNull();
+      });
+
+      // 設定を保存しても、同期できるようになったとは限らない
+      it("失敗より後の操作の結果は、失敗と並べて出す", async () => {
+        const { onSaveSyncConfig } = render(
+          root,
+          data({ syncConfig: savedConfig, syncFailure: failureAt(at - 1000) }),
+          () => at,
+        );
+        openSettings();
+
+        root.querySelector<HTMLButtonElement>(".sync button.save-config")!.click();
+        await vi.waitFor(() => {
+          expect(statusText()).toBe("保存しました");
+        });
+
+        expect(onSaveSyncConfig).toHaveBeenCalledTimes(1);
+        expect(root.querySelector(".sync .sync-failure-summary")).not.toBeNull();
+      });
+
+      // 手動の失敗を結果の欄に出すと、あとの自動同期が成功しても残り続ける
+      it("今すぐ同期が失敗したら、残った失敗だけを出し、あとで同期できたら消える", async () => {
+        const shown = data({ syncConfig: savedConfig });
+        const { onSyncNow, redraw } = render(root, shown, () => at);
+        vi.mocked(onSyncNow).mockImplementation(() => {
+          shown.syncFailure = failureAt(at);
+          return Promise.resolve("");
+        });
+        openSettings();
+        clickSyncNow();
+        await vi.waitFor(() => {
+          expect(root.querySelector(".sync .sync-failure-summary")).not.toBeNull();
+        });
+        expect(statusText()).toBe("");
+
+        shown.syncFailure = null;
+        redraw();
+
+        expect(root.querySelector(".sync .sync-failure")).toBeNull();
+        expect(statusText()).toBe("");
+      });
     });
 
     it("記録が空でも設定画面を開ける", () => {
