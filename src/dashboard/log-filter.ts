@@ -93,7 +93,7 @@ export function entryMatchesSearch(
   if (entry.kind === "statement") {
     other = entry.statement.remark;
   } else if (entry.kind === "external") {
-    other = counterparty(ctx, entry.change);
+    other = counterparty(ctx.data.statements, entry.change);
   }
   return matchesSearch(applied, [comment, other], searchAmountOf(entry));
 }
