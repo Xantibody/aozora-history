@@ -169,7 +169,8 @@ describe("logEntries", () => {
 
   it("明細が残高変動の一部だけを説明するなら、残高変動の行には残りだけを出す", () => {
     // 7/12と7/16に下ろした35,000円のうち、取り込めた明細は7/12の15,000円だけ。
-    // 明細の行と残高変動の行で、同じ15,000円を2回数えない
+    // 口座別明細からお財布の出金と分かるので、明細の行と残高変動の行で
+    // 同じ15,000円を2回数えない
     const wide: BalanceSnapshot[] = [
       {
         takenAt: new Date(2026, 6, 11, 9, 0).getTime(),
@@ -182,14 +183,44 @@ describe("logEntries", () => {
         accounts: [{ id: "133331", name: "01: お財布", balance: 100_000 }],
       },
     ];
-    const statements: StatementEntry[] = [
-      { ...atmWithdrawal, valueDate: "2026-07-12", amount: -15_000, balance: 120_000 },
-    ];
+    const atm = { ...atmWithdrawal, valueDate: "2026-07-12", amount: -15_000, balance: 120_000 };
+    const statements: StatementEntry[] = [atm, scoped(atm, "133331")];
 
     const log = logOf({ snapshots: wide, transfers: [], statements, placeAt: dayStart });
 
     expect(externalLines(log).map((line) => line.amount)).toStrictEqual([-20_000]);
     expect(statementLines(log).map((line) => line.account?.accountId)).toStrictEqual(["133331"]);
+  });
+
+  it("口座の分からない明細は、説明の付かない変動が1つでもその口座から差し引かない", () => {
+    // お財布は15,000円の出金と取り込めていない15,000円の入金で残高が動かず、
+    // 積立だけが20,000円減った。7/12の出金がどちらの口座のものかは決まらない
+    const wide: BalanceSnapshot[] = [
+      {
+        takenAt: new Date(2026, 6, 11, 9, 0).getTime(),
+        updatedAt: null,
+        accounts: [
+          { id: "133331", name: "01: お財布", balance: 120_000 },
+          { id: "133332", name: "02: 積立", balance: 50_000 },
+        ],
+      },
+      {
+        takenAt: new Date(2026, 6, 19, 9, 0).getTime(),
+        updatedAt: null,
+        accounts: [
+          { id: "133331", name: "01: お財布", balance: 120_000 },
+          { id: "133332", name: "02: 積立", balance: 30_000 },
+        ],
+      },
+    ];
+    const statements: StatementEntry[] = [
+      { ...atmWithdrawal, valueDate: "2026-07-12", amount: -15_000, balance: 155_000 },
+    ];
+
+    const log = logOf({ snapshots: wide, transfers: [], statements, placeAt: dayStart });
+
+    expect(externalLines(log).map((line) => line.amount)).toStrictEqual([-20_000]);
+    expect(statementLines(log).map((line) => line.account)).toStrictEqual([undefined]);
   });
 
   it("残りの額の相手には、明細の行に出した取引の口座別明細を使わない", () => {

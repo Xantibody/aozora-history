@@ -152,27 +152,26 @@ function foldWith(folding: Folding, match: Match): number {
 }
 
 /**
- * 説明の付かなかった変動のうち、その区間に済んだと残高から分かる明細で一部を
- * 説明できるもの。口座が分かっている明細はその口座の変動に、分からない明細は
- * 区間に説明の付かない変動が1つしかないときだけその変動に当てる
+ * 説明の付かなかった変動のうち、その明細で一部を説明できるもの。明細が残高から
+ * その区間に済んだと分かり、口座別明細からその口座の動きと分かるときだけ当てる。
+ *
+ * 口座の分からない明細は、区間に説明の付かない変動が1つしかなくても当てない。
+ * 別の口座で入金と出金が打ち消し合い、残高が動かなかっただけのことがある
  */
 function partOf(open: BalanceChange[], line: PlacedStatement): BalanceChange | undefined {
-  const inInterval = open.filter((change) => change.toTakenAt === line.closesAt);
-  if (line.account !== undefined) {
-    const { accountId } = line.account;
-    return inInterval.find((change) => change.accountId === accountId);
-  }
-  return inInterval.length === 1 ? inInterval[0] : undefined;
+  const accountId = line.account?.accountId;
+  return accountId === undefined
+    ? undefined
+    : open.find((change) => change.toTakenAt === line.closesAt && change.accountId === accountId);
 }
 
-/** まだ畳んでいない変動ごとに、その一部を説明する明細。明細には口座を書き込む */
+/** まだ畳んでいない変動ごとに、その一部を説明する明細 */
 function partsOf(folding: Folding): Map<BalanceChange, PlacedStatement[]> {
   const open = folding.changes.filter((change) => !folding.folded.has(change));
   const parts = new Map<BalanceChange, PlacedStatement[]>();
   for (const line of folding.placed.filter((candidate) => candidate.explains === undefined)) {
     const change = partOf(open, line);
     if (change !== undefined) {
-      line.account ??= { accountId: change.accountId, accountName: change.accountName };
       parts.set(change, [...(parts.get(change) ?? []), line]);
     }
   }
