@@ -1,5 +1,4 @@
 import type { BalanceChange } from "../domain/ledger.ts";
-import type { RenderContext } from "./context.ts";
 import type { StatementEntry } from "../domain/statement.ts";
 import { accountStatements } from "../domain/statement.ts";
 import { dayStart } from "./period.ts";
@@ -21,8 +20,8 @@ function withinChange(statement: StatementEntry, change: BalanceChange): boolean
  * 自動引落の引落先などが摘要で分かる。金額と期間で1件に絞れたときだけ言い切り、
  * 絞れなければ「外部」のままにする
  */
-export function counterparty(ctx: RenderContext, change: BalanceChange): string {
-  const matched = accountStatements(ctx.data.statements, change.accountId).filter(
+export function counterparty(statements: StatementEntry[], change: BalanceChange): string {
+  const matched = accountStatements(statements, change.accountId).filter(
     (statement) => statement.amount === change.externalDelta && withinChange(statement, change),
   );
   return matched.length === 1 && matched[0].remark !== "" ? matched[0].remark : "外部";

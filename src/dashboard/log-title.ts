@@ -74,7 +74,7 @@ function externalTitle(
   change: Extract<LogEntry, { kind: "external" }>["change"],
 ): TitlePart[] {
   const account = accountName(ctx, { id: change.accountId, name: change.accountName });
-  const other = otherParty(ctx, counterparty(ctx, change));
+  const other = otherParty(ctx, counterparty(ctx.data.statements, change));
   return change.externalDelta > 0 ? [other, arrow(), account] : [account, arrow(), other];
 }
 
