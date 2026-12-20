@@ -96,6 +96,25 @@ function cachedR2(cached: StoredObject, current: StoredObject): FetchLike {
   };
 }
 
+/**
+ * 実際のR2のS3 API。GETはJSONを圧縮して返し、ETagを弱める(W/)。
+ * PUTのIf-Matchは強い比較なので、弱いETagは一致しない
+ */
+function compressingR2(current: StoredObject): { fetchFn: FetchLike; stored: () => string } {
+  let latest = current;
+  const fetchFn: FetchLike = (_url, init) => {
+    if (init.method === "GET") {
+      return Promise.resolve(toResponse({ status: 200, ...latest, etag: `W/${latest.etag}` }));
+    }
+    if (init.headers["if-match"] !== latest.etag) {
+      return Promise.resolve(toResponse({ status: 412 }));
+    }
+    latest = { body: init.body ?? "", etag: `"${latest.body.length}"` };
+    return Promise.resolve(toResponse({ status: 200, etag: latest.etag }));
+  };
+  return { fetchFn, stored: () => latest.body };
+}
+
 function noop(): void {
   /* empty */
 }
@@ -236,6 +255,22 @@ describe("syncWithR2", () => {
     const merged = await syncWithR2(store, client(fetchFn));
 
     expect(merged.transfers).toStrictEqual([localTransfer, otherTransfer]);
+  });
+
+  it("R2がETagを弱めて返しても、読んだ版を条件に書ける", async () => {
+    const store = new HistoryStore(fakeStorage());
+    const localTransfer = {
+      transferredAt: 5,
+      from: { id: "100", name: "お財布" },
+      to: { id: "101", name: "積立" },
+      amount: 1000,
+    };
+    await store.recordTransfer(localTransfer);
+    const r2 = compressingR2({ body: JSON.stringify(emptyLedger), etag: '"v1"' });
+
+    await syncWithR2(store, client(r2.fetchFn));
+
+    expect(JSON.parse(r2.stored())).toMatchObject({ transfers: [localTransfer] });
   });
 
   it("同じ版を読んでは断られることが続いたら、諦めて、読み込みが古いことを出す", async () => {

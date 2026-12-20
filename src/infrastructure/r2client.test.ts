@@ -92,6 +92,18 @@ describe("R2Client", () => {
     );
   });
 
+  // R2のS3 APIはJSONを圧縮して返し、そのときETagを弱める。If-Matchは強い比較なので、
+  // 弱いままでは書き込みが毎回412で断られる
+  it("R2が圧縮して弱めたETagは、書き込みの条件に使える強い形で返す", async () => {
+    const { fetchFn } = fakeFetch([
+      { status: 200, body: JSON.stringify(remoteLedger), etag: 'W/"v1"' },
+    ]);
+
+    const remote = await client(fetchFn).download();
+
+    expect(remote?.etag).toBe('"v1"');
+  });
+
   it("R2を読むときはブラウザのキャッシュを使わない", async () => {
     const { fetchFn, requests } = fakeFetch([{ status: 404 }]);
 
