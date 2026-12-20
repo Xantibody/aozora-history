@@ -4,7 +4,7 @@ import { primaryStatements, sortStatementsDesc, valueDateOf } from "./statement.
 import type { StatementBook } from "./statement-interval.ts";
 import type { StatementEntry } from "./statement.ts";
 import type { TranMapping } from "./tran-mapping.ts";
-import { counterparty } from "./counterparty.ts";
+import { counterpartyOf } from "./counterparty.ts";
 import { foldExplained } from "./statement-change.ts";
 import { mappedAccount } from "./tran-mapping.ts";
 import { settlementIn } from "./statement-interval.ts";
@@ -222,6 +222,7 @@ function transferEntry(statements: StatementEntry[], transfer: TransferRecord): 
 export function logEntries(input: LogInput): LogEntry[] {
   const changes = input.changes.filter((change) => change.externalDelta !== 0);
   const placed = placeStatements(input);
+  const counterpartyFor = counterpartyOf(input.snapshots, input.statements);
   const folded = foldExplained(changes, placed);
 
   const entries: LogEntry[] = [
@@ -233,7 +234,7 @@ export function logEntries(input: LogInput): LogEntry[] {
           kind: "external",
           at: change.toTakenAt,
           change,
-          counterparty: counterparty(input.statements, change),
+          counterparty: counterpartyFor(change),
         }),
       ),
     ...placed.map((line) => statementEntry(input.statements, line)),

@@ -488,6 +488,29 @@ describe("logEntries", () => {
     expect(kinds(log)).toStrictEqual(["statement", "statement"]);
   });
 
+  it("外部入出金の相手は、口座の残高からその区間に済んだと分かる明細の摘要を採る", () => {
+    // 同じ日に同じ額の引落が2件あり、あいだに残高を記録した。代表口座の明細は無く、
+    // 残高変動が外部入出金の行として残る。日付だけでは、どちらの区間の引落か決まらない
+    const split: BalanceSnapshot[] = [
+      { takenAt: new Date(2026, 6, 16, 9, 0).getTime(), balance: 100_000 },
+      { takenAt: new Date(2026, 6, 16, 12, 0).getTime(), balance: 80_000 },
+      { takenAt: new Date(2026, 6, 16, 21, 0).getTime(), balance: 60_000 },
+    ].map(({ takenAt, balance }) => ({
+      takenAt,
+      updatedAt: null,
+      accounts: [{ id: "133331", name: "01: お財布", balance }],
+    }));
+    const statements = [
+      scoped({ ...atmWithdrawal, entryNumber: "1", balance: 80_000, remark: "ｶﾞｽ" }, "133331"),
+      scoped({ ...atmWithdrawal, entryNumber: "2", balance: 60_000, remark: "ｽｲﾄﾞｳ" }, "133331"),
+    ];
+
+    const log = logOf({ snapshots: split, transfers: [], statements, placeAt: endOfDay });
+
+    const external = log.filter((entry) => entry.kind === "external");
+    expect(external.map((entry) => entry.counterparty)).toStrictEqual(["ｽｲﾄﾞｳ", "ｶﾞｽ"]);
+  });
+
   it("残高変動で説明できない明細は残す(取り込みの穴を隠さない)", () => {
     // 残高が動いていない日の明細。畳むと記録から消える
     const unexplained: StatementEntry = {
