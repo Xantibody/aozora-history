@@ -1,7 +1,7 @@
 import type { HistoryStore } from "./storage.ts";
 import { LEDGER_KEYS } from "./storage.ts";
 import type { LedgerData } from "../domain/merge.ts";
-import type { SyncConfig } from "./r2sync.ts";
+import type { SyncConfig } from "./r2client.ts";
 
 /** syncWithR2互換: ローカルとリモートをマージして両方へ書き戻し、結果を返す */
 export type SyncRunner = (config: SyncConfig) => Promise<LedgerData>;

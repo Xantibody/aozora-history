@@ -4,7 +4,8 @@ import type { CollectReport } from "../domain/diagnostics.ts";
 import type { Comments } from "../domain/comments.ts";
 import type { RegularTransferSetting } from "../domain/regular-transfer.ts";
 import type { StatementEntry } from "../domain/statement.ts";
-import type { SyncConfig } from "../infrastructure/r2sync.ts";
+import type { SyncConfig } from "../infrastructure/r2client.ts";
+import type { SyncFailure } from "../infrastructure/sync-status.ts";
 import type { TranMapping } from "../domain/tran-mapping.ts";
 
 /**
@@ -29,6 +30,8 @@ export interface DashboardData {
   deletions: Record<string, number>;
   syncConfig: SyncConfig | null;
   lastSyncedAt: number | null;
+  /** 最後の同期の失敗。その後に同期できていればnull */
+  syncFailure: SyncFailure | null;
   /** 設定画面にデバッグ欄を出すか */
   debugMode: boolean;
   /** 画面の明暗。端末ごとの見え方の設定なので、他端末とは同期しない */

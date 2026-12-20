@@ -21,7 +21,16 @@ import { usePhone, useWideScreen } from "./screen.fixture.ts";
 import type { DashboardData } from "./render.ts";
 import type { RegularTransferSetting } from "../domain/regular-transfer.ts";
 import type { StatementEntry } from "../domain/statement.ts";
-import type { SyncConfig } from "../infrastructure/r2sync.ts";
+import type { SyncConfig } from "../infrastructure/r2client.ts";
+
+/** when に起きた、R2側の障害による同期の失敗 */
+function failureAt(when: number): NonNullable<DashboardData["syncFailure"]> {
+  return {
+    at: when,
+    summary: "R2への保存に失敗: R2側の障害",
+    detail: "PUT https://abc.r2.cloudflarestorage.com/b/k.json -> HTTP 503",
+  };
+}
 
 describe("renderDashboard", () => {
   const root = document.createElement("div");
@@ -1305,6 +1314,59 @@ describe("renderDashboard", () => {
       );
     });
 
+    it("同期に失敗していたら、最終同期の代わりに、どこで何が失敗したかを短く出す", () => {
+      const failedAt = latestAt + DAY;
+      const syncFailure = {
+        at: failedAt,
+        summary: "R2への保存に失敗: APIトークンに権限がない",
+        detail: "PUT https://abc.r2.cloudflarestorage.com/b/k.json -> HTTP 403 AccessDenied",
+      };
+      render(
+        root,
+        data({ syncConfig: config, lastSyncedAt: latestAt, syncFailure }),
+        () => failedAt,
+      );
+
+      const failed = root.querySelector<HTMLElement>(".dashboard-header .sync-failed")!;
+      expect(failed.textContent).toBe(syncFailure.summary);
+      expect(failed.title).toBe(`同期失敗 ${shortDateTime(failedAt)} · 詳細は設定画面`);
+      expect(root.querySelector(".freshness .last-synced")).toBeNull();
+      expect(root.querySelector(".freshness .sync-ok")).toBeNull();
+    });
+
+    describe("同期の失敗は、記録の新しさによらず出す", () => {
+      const syncFailure = {
+        at: latestAt,
+        summary: "R2からの取得に失敗: R2に接続できない",
+        detail: "GET https://abc.r2.cloudflarestorage.com/b/k.json -> no response (TypeError)",
+      };
+
+      // 記録が止まっているときほど、他端末の記録を取り込めていないことを知りたい
+      it("7日以上記録が増えていなくても、警告と並べて出す", () => {
+        render(root, data({ syncConfig: config, syncFailure }), () => latestAt + 8 * DAY);
+
+        expect(root.querySelector(".freshness .stale-warning")).not.toBeNull();
+        expect(root.querySelector(".dashboard-header .sync-failed")!.textContent).toBe(
+          syncFailure.summary,
+        );
+      });
+
+      // 新しい端末の最初の同期が失敗すると、記録は1件もない
+      it("記録がまだなくても出す", () => {
+        render(root, data({ snapshots: [], transfers: [], syncConfig: config, syncFailure }));
+
+        expect(root.querySelector(".dashboard-header .sync-failed")!.textContent).toBe(
+          syncFailure.summary,
+        );
+      });
+
+      it("同期をやめた端末には、やめる前の失敗を出さない", () => {
+        render(root, data({ snapshots: [], transfers: [], syncFailure }));
+
+        expect(root.querySelector(".dashboard-header .sync-failed")).toBeNull();
+      });
+    });
+
     it("同期設定はあるがまだ同期していなければその旨を表示する", () => {
       render(root, data({ syncConfig: config }), () => latestAt);
 
@@ -1416,6 +1478,23 @@ describe("renderDashboard", () => {
       });
     });
 
+    it("同期に失敗していたら、時刻と要約に続けて、調べるための詳細を出す", () => {
+      const failure = {
+        at: Date.UTC(2026, 11, 20, 10, 30),
+        summary: "R2への保存に失敗: APIトークンに権限がない",
+        detail: "PUT https://abc.r2.cloudflarestorage.com/b/k.json -> HTTP 403 AccessDenied",
+      };
+      render(root, data({ syncConfig: savedConfig, syncFailure: failure }));
+      openSettings();
+
+      expect(root.querySelector(".sync .sync-failure-summary")!.textContent).toBe(
+        `${shortDateTime(failure.at)} ${failure.summary}`,
+      );
+      expect(root.querySelector(".sync .sync-failure-detail")!.textContent).toBe(
+        `2026-12-20T10:30:00.000Z ${failure.detail}`,
+      );
+    });
+
     it("今すぐ同期を押すと結果を表示する", async () => {
       const { onSyncNow } = render(root, data({ syncConfig: savedConfig }));
       openSettings();
@@ -1426,6 +1505,77 @@ describe("renderDashboard", () => {
       });
 
       expect(onSyncNow).toHaveBeenCalledWith();
+    });
+
+    describe("押した操作の結果と、残っている同期の失敗", () => {
+      const at = Date.UTC(2026, 6, 27, 0, 0);
+
+      function clickSyncNow(): void {
+        root.querySelector<HTMLButtonElement>(".sync button.sync-now")!.click();
+      }
+
+      function statusText(): string {
+        return root.querySelector(".sync .sync-status")!.textContent;
+      }
+
+      // 画面を開いたままでも、あとの自動同期の失敗が前の「同期しました」に隠れない
+      it("操作の結果より後に失敗したら、結果を消して失敗を出す", async () => {
+        let clock = at;
+        const shown = data({ syncConfig: savedConfig });
+        const { redraw } = render(root, shown, () => clock);
+        openSettings();
+        clickSyncNow();
+        await vi.waitFor(() => {
+          expect(statusText()).toBe("同期しました");
+        });
+
+        clock = at + 1000;
+        shown.syncFailure = failureAt(clock);
+        redraw();
+
+        expect(statusText()).toBe("");
+        expect(root.querySelector(".sync .sync-failure-summary")).not.toBeNull();
+      });
+
+      // 設定を保存しても、同期できるようになったとは限らない
+      it("失敗より後の操作の結果は、失敗と並べて出す", async () => {
+        const { onSaveSyncConfig } = render(
+          root,
+          data({ syncConfig: savedConfig, syncFailure: failureAt(at - 1000) }),
+          () => at,
+        );
+        openSettings();
+
+        root.querySelector<HTMLButtonElement>(".sync button.save-config")!.click();
+        await vi.waitFor(() => {
+          expect(statusText()).toBe("保存しました");
+        });
+
+        expect(onSaveSyncConfig).toHaveBeenCalledTimes(1);
+        expect(root.querySelector(".sync .sync-failure-summary")).not.toBeNull();
+      });
+
+      // 手動の失敗を結果の欄に出すと、あとの自動同期が成功しても残り続ける
+      it("今すぐ同期が失敗したら、残った失敗だけを出し、あとで同期できたら消える", async () => {
+        const shown = data({ syncConfig: savedConfig });
+        const { onSyncNow, redraw } = render(root, shown, () => at);
+        vi.mocked(onSyncNow).mockImplementation(() => {
+          shown.syncFailure = failureAt(at);
+          return Promise.resolve("");
+        });
+        openSettings();
+        clickSyncNow();
+        await vi.waitFor(() => {
+          expect(root.querySelector(".sync .sync-failure-summary")).not.toBeNull();
+        });
+        expect(statusText()).toBe("");
+
+        shown.syncFailure = null;
+        redraw();
+
+        expect(root.querySelector(".sync .sync-failure")).toBeNull();
+        expect(statusText()).toBe("");
+      });
     });
 
     it("記録が空でも設定画面を開ける", () => {

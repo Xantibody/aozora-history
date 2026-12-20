@@ -5,112 +5,26 @@ import {
   LAST_SYNCED_KEY,
   LEDGER_KEYS,
   REGULAR_TRANSFERS_KEY,
+  SYNC_FAILURE_KEY,
 } from "../infrastructure/storage.ts";
 import type { DashboardData, DashboardHandlers } from "./render.ts";
-import { R2Client, syncWithR2 } from "../infrastructure/r2sync.ts";
-import { applyTheme, toThemePreference } from "./theme.ts";
-import type { FetchLike } from "../infrastructure/r2sync.ts";
-import type { LedgerData } from "../domain/merge.ts";
-import type { TransferRecord } from "../domain/ledger.ts";
-import { mergeLedgers } from "../domain/merge.ts";
-import { parseLedgerJson } from "../domain/serialization.ts";
+import {
+  applyLedger,
+  applyStored,
+  deleteTransfer,
+  importFile,
+  loadDashboardData,
+  loadStoredState,
+  sameAsShown,
+} from "./stored-data.ts";
+import type { FetchLike } from "../infrastructure/r2client.ts";
+import { R2Client } from "../infrastructure/r2client.ts";
+import { applyTheme } from "./theme.ts";
 import { renderDashboard } from "./render.ts";
 import { startCollectOnOpen } from "./collect-on-open.ts";
-import { transferCommentKey } from "../domain/comments.ts";
-import { transferKey } from "../domain/ledger.ts";
+import { syncWithR2 } from "../infrastructure/r2sync.ts";
 
 const fetchFn: FetchLike = (url, init) => fetch(url, init);
-
-async function loadDashboardData(store: HistoryStore): Promise<DashboardData> {
-  const [
-    snapshots,
-    transfers,
-    statements,
-    autoTransfers,
-    regularTransfers,
-    tranMapping,
-    comments,
-    deletions,
-    syncConfig,
-    lastSyncedAt,
-    debugMode,
-    theme,
-    lastCollect,
-  ] = await Promise.all([
-    store.loadSnapshots(),
-    store.loadTransfers(),
-    store.loadStatements(),
-    store.loadAutoTransfers(),
-    store.loadRegularTransfers(),
-    store.loadTranMapping(),
-    store.loadComments(),
-    store.loadDeletions(),
-    store.loadSyncConfig(),
-    store.loadLastSyncedAt(),
-    store.loadDebugMode(),
-    store.loadTheme(),
-    store.loadLastCollect(),
-  ]);
-  return {
-    snapshots,
-    transfers,
-    statements,
-    autoTransfers,
-    regularTransfers,
-    tranMapping,
-    comments,
-    deletions,
-    syncConfig,
-    lastSyncedAt,
-    debugMode,
-    theme: toThemePreference(theme),
-    lastCollect,
-    collectState: "idle",
-  };
-}
-
-function currentLedger(data: DashboardData): LedgerData {
-  return {
-    snapshots: data.snapshots,
-    transfers: data.transfers,
-    statements: data.statements,
-    comments: data.comments,
-    deletions: data.deletions,
-  };
-}
-
-function applyLedger(data: DashboardData, ledger: LedgerData): void {
-  data.snapshots = ledger.snapshots;
-  data.transfers = ledger.transfers;
-  data.statements = ledger.statements;
-  data.comments = ledger.comments;
-  data.deletions = ledger.deletions;
-}
-
-function deleteTransfer(store: HistoryStore, data: DashboardData, transfer: TransferRecord): void {
-  // 再描画で消えた行が戻らないよう、ローカルにも削除を反映する
-  const key = transferKey(transfer);
-  data.transfers = data.transfers.filter((record) => transferKey(record) !== key);
-  data.deletions = { ...data.deletions, [key]: Date.now() };
-  const commentKey = transferCommentKey(transfer);
-  if (data.comments[commentKey] !== undefined) {
-    data.comments[commentKey] = { text: "", updatedAt: Date.now() };
-  }
-  void store.deleteTransfer(transfer);
-}
-
-async function importFile(store: HistoryStore, data: DashboardData, text: string): Promise<string> {
-  try {
-    const imported = parseLedgerJson(text);
-    const merged = mergeLedgers(currentLedger(data), imported);
-    await store.replaceLedger(merged);
-    applyLedger(data, merged);
-    return `読み込みました（スナップショット${merged.snapshots.length}件・振替${merged.transfers.length}件）`;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return `読み込みに失敗しました: ${message}`;
-  }
-}
 
 async function syncNow(store: HistoryStore, data: DashboardData): Promise<string> {
   if (data.syncConfig === null) {
@@ -121,9 +35,11 @@ async function syncNow(store: HistoryStore, data: DashboardData): Promise<string
     const merged = await syncWithR2(store, client);
     applyLedger(data, merged);
     return `同期しました（スナップショット${merged.snapshots.length}件・振替${merged.transfers.length}件）`;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return `同期に失敗しました: ${message}`;
+  } catch {
+    // 失敗は同期の手順が残す。結果の欄に写すと、あとの同期が成功しても残り続けるので、
+    // 残った失敗を読み直して出すだけにする
+    data.syncFailure = await store.syncStatus.loadSyncFailure();
+    return "";
   }
 }
 
@@ -177,48 +93,6 @@ interface AppContext {
   redraw: () => void;
 }
 
-interface StoredState {
-  ledger: LedgerData;
-  autoTransfers: DashboardData["autoTransfers"];
-  regularTransfers: DashboardData["regularTransfers"];
-  tranMapping: DashboardData["tranMapping"];
-  syncedAt: number | null;
-  lastCollect: DashboardData["lastCollect"];
-}
-
-function sameAsShown(app: AppContext, stored: StoredState): boolean {
-  return (
-    stored.syncedAt === app.data.lastSyncedAt &&
-    JSON.stringify(stored.ledger) === JSON.stringify(currentLedger(app.data)) &&
-    JSON.stringify(stored.autoTransfers) === JSON.stringify(app.data.autoTransfers) &&
-    JSON.stringify(stored.regularTransfers) === JSON.stringify(app.data.regularTransfers) &&
-    JSON.stringify(stored.tranMapping) === JSON.stringify(app.data.tranMapping) &&
-    JSON.stringify(stored.lastCollect) === JSON.stringify(app.data.lastCollect)
-  );
-}
-
-async function loadStoredState(store: HistoryStore): Promise<StoredState> {
-  const [ledger, autoTransfers, regularTransfers, tranMapping, syncedAt, lastCollect] =
-    await Promise.all([
-      store.loadLedger(),
-      store.loadAutoTransfers(),
-      store.loadRegularTransfers(),
-      store.loadTranMapping(),
-      store.loadLastSyncedAt(),
-      store.loadLastCollect(),
-    ]);
-  return { ledger, autoTransfers, regularTransfers, tranMapping, syncedAt, lastCollect };
-}
-
-function applyStored(app: AppContext, stored: StoredState): void {
-  applyLedger(app.data, stored.ledger);
-  app.data.autoTransfers = stored.autoTransfers;
-  app.data.regularTransfers = stored.regularTransfers;
-  app.data.tranMapping = stored.tranMapping;
-  app.data.lastSyncedAt = stored.syncedAt;
-  app.data.lastCollect = stored.lastCollect;
-}
-
 /** コメント入力中か。再描画するとフォーカスを奪ってしまう */
 function isEditing(app: AppContext): boolean {
   const active = document.activeElement;
@@ -227,12 +101,12 @@ function isEditing(app: AppContext): boolean {
 
 async function refreshFromStorage(app: AppContext): Promise<void> {
   const stored = await loadStoredState(app.store);
-  if (sameAsShown(app, stored)) {
+  if (sameAsShown(app.data, stored)) {
     return;
   }
   // 取り込みの結果が届いた合図。見送りも記録されるため、走ったかどうかは問わない
   const collected = JSON.stringify(stored.lastCollect) !== JSON.stringify(app.data.lastCollect);
-  applyStored(app, stored);
+  applyStored(app.data, stored);
   if (collected) {
     app.data.collectState = "idle";
   }
@@ -251,6 +125,7 @@ function watchStorage(app: AppContext): void {
     const watched = [
       ...LEDGER_KEYS,
       LAST_SYNCED_KEY,
+      SYNC_FAILURE_KEY,
       AUTO_TRANSFERS_KEY,
       REGULAR_TRANSFERS_KEY,
       LAST_COLLECT_KEY,
@@ -263,7 +138,7 @@ function watchStorage(app: AppContext): void {
 }
 
 // 起動時に他端末の記録を取り込む。取り込んだ変更は上の購読が拾って再描画する。
-// 失敗は致命的でないため無視する(backgroundの自動同期や「今すぐ同期」で回復できる)
+// 失敗は同期の手順が残し、上の購読が拾って画面に出すので、ここでは何もしない
 async function initialSync(store: HistoryStore, data: DashboardData): Promise<void> {
   if (data.syncConfig === null) {
     return;

@@ -1,8 +1,9 @@
-import type { FetchLike, FetchResponse, SyncConfig } from "./r2sync.ts";
+import type { FetchLike, FetchResponse, SyncConfig } from "./r2client.ts";
 import { HistoryStore, LEDGER_KEYS } from "./storage.ts";
-import { R2Client, parseSyncConfigJson, pushToR2, syncWithR2 } from "./r2sync.ts";
 import { describe, expect, it } from "vitest";
+import { pushToR2, syncWithR2 } from "./r2sync.ts";
 import type { LedgerData } from "../domain/merge.ts";
+import { R2Client } from "./r2client.ts";
 import type { StorageArea } from "./storage.ts";
 
 const config: SyncConfig = {
@@ -36,6 +37,7 @@ interface Request {
   method: string;
   headers: Record<string, string>;
   body?: string;
+  cache?: RequestCache;
 }
 
 interface FakeResponse {
@@ -48,22 +50,69 @@ function headersOf(etag?: string): FetchResponse["headers"] {
   return { get: (name) => (name.toLowerCase() === "etag" ? (etag ?? null) : null) };
 }
 
+function toResponse(res: FakeResponse): FetchResponse {
+  return {
+    status: res.status,
+    ok: res.status >= 200 && res.status < 300,
+    headers: headersOf(res.etag),
+    text: () => Promise.resolve(res.body ?? ""),
+  };
+}
+
 function fakeFetch(responses: FakeResponse[]): {
   fetchFn: FetchLike;
   requests: Request[];
 } {
   const requests: Request[] = [];
   const fetchFn: FetchLike = (url, init) => {
-    requests.push({ url, method: init.method, headers: init.headers, body: init.body });
-    const res = responses[requests.length - 1] ?? { status: 200 };
-    return Promise.resolve({
-      status: res.status,
-      ok: res.status >= 200 && res.status < 300,
-      headers: headersOf(res.etag),
-      text: () => Promise.resolve(res.body ?? ""),
-    });
+    const { method, headers, body, cache } = init;
+    requests.push({ url, method, headers, body, cache });
+    return Promise.resolve(toResponse(responses[requests.length - 1] ?? { status: 200 }));
   };
   return { fetchFn, requests };
+}
+
+interface StoredObject {
+  body: string;
+  etag: string;
+}
+
+/**
+ * ブラウザのHTTPキャッシュ越しのR2。キャッシュを断らないGETには、キャッシュに残った古い版を返す。
+ * PUTのIf-MatchはR2の今の版と比べる
+ */
+function cachedR2(cached: StoredObject, current: StoredObject): FetchLike {
+  let latest = current;
+  return (_url, init) => {
+    if (init.method === "GET") {
+      const served = init.cache === "no-store" ? latest : cached;
+      return Promise.resolve(toResponse({ status: 200, ...served }));
+    }
+    if (init.headers["if-match"] !== latest.etag) {
+      return Promise.resolve(toResponse({ status: 412 }));
+    }
+    latest = { body: init.body ?? "", etag: `${latest.etag}+` };
+    return Promise.resolve(toResponse({ status: 200, etag: latest.etag }));
+  };
+}
+
+/**
+ * 実際のR2のS3 API。GETはJSONを圧縮して返し、ETagを弱める(W/)。
+ * PUTのIf-Matchは強い比較なので、弱いETagは一致しない
+ */
+function compressingR2(current: StoredObject): { fetchFn: FetchLike; stored: () => string } {
+  let latest = current;
+  const fetchFn: FetchLike = (_url, init) => {
+    if (init.method === "GET") {
+      return Promise.resolve(toResponse({ status: 200, ...latest, etag: `W/${latest.etag}` }));
+    }
+    if (init.headers["if-match"] !== latest.etag) {
+      return Promise.resolve(toResponse({ status: 412 }));
+    }
+    latest = { body: init.body ?? "", etag: `"${latest.body.length}"` };
+    return Promise.resolve(toResponse({ status: 200, etag: latest.etag }));
+  };
+  return { fetchFn, stored: () => latest.body };
 }
 
 function noop(): void {
@@ -110,80 +159,23 @@ function fakeStorage(): StorageArea {
   };
 }
 
+const OBJECT_URL = "https://abc123.r2.cloudflarestorage.com/aozora/aozora-history.json";
+
+function headersGone(): string | null {
+  throw new TypeError("headers are gone");
+}
+
+/** R2は未作成で、書き込みの応答を読むと壊れているfetch。R2のエラーでない失敗を起こす */
+const headersGoneOnWrite: FetchLike = (_url, init) => {
+  if (init.method === "GET") {
+    return Promise.resolve(toResponse({ status: 404 }));
+  }
+  return Promise.resolve({ ...toResponse({ status: 200 }), headers: { get: headersGone } });
+};
+
 function client(fetchFn: FetchLike): R2Client {
   return new R2Client(config, fetchFn, () => new Date(Date.UTC(2026, 6, 10)));
 }
-
-describe("R2Client", () => {
-  it("バケットとキーからURLを組み立てて署名付きGETする", async () => {
-    const { fetchFn, requests } = fakeFetch([
-      { status: 200, body: JSON.stringify(remoteLedger), etag: '"v1"' },
-    ]);
-
-    const remote = await client(fetchFn).download();
-
-    // ETagは書き戻すときに、読んだ版から変わっていないことの条件に使う
-    expect(remote).toStrictEqual({ data: remoteLedger, etag: '"v1"' });
-    expect(requests[0].url).toBe(
-      "https://abc123.r2.cloudflarestorage.com/aozora/aozora-history.json",
-    );
-    expect(requests[0].headers.authorization).toContain("AWS4-HMAC-SHA256 Credential=key/");
-    expect(requests[0].headers["x-amz-content-sha256"]).toBe(
-      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    );
-  });
-
-  it("404はまだ同期データがないものとしてnullを返す", async () => {
-    const { fetchFn } = fakeFetch([{ status: 404 }]);
-
-    await expect(client(fetchFn).download()).resolves.toBeNull();
-  });
-
-  it("その他のエラーは例外にする", async () => {
-    const { fetchFn } = fakeFetch([{ status: 403 }]);
-
-    await expect(client(fetchFn).download()).rejects.toThrow("403");
-  });
-
-  it("台帳の形式でないデータはローカルを壊さないようエラーにする", async () => {
-    const wrongObject = { snapshots: "not an array" };
-    const { fetchFn } = fakeFetch([{ status: 200, body: JSON.stringify(wrongObject) }]);
-
-    await expect(client(fetchFn).download()).rejects.toThrow("形式が正しくありません");
-  });
-
-  it("JSONでないデータはエラーにする", async () => {
-    const { fetchFn } = fakeFetch([{ status: 200, body: "<html>error page</html>" }]);
-
-    await expect(client(fetchFn).download()).rejects.toThrow("JSONとして読み込めませんでした");
-  });
-
-  it("アップロードはJSONボディをPUTする", async () => {
-    const { fetchFn, requests } = fakeFetch([{ status: 200 }]);
-
-    await client(fetchFn).upload(remoteLedger, null);
-
-    expect(requests[0].method).toBe("PUT");
-    expect(JSON.parse(requests[0].body!)).toStrictEqual(remoteLedger);
-    expect(requests[0].headers["content-type"]).toBe("application/json");
-  });
-
-  it("読んだ版があれば、その版から変わっていないときだけ書くようIf-Matchを付ける", async () => {
-    const { fetchFn, requests } = fakeFetch([{ status: 200 }]);
-
-    await client(fetchFn).upload(remoteLedger, { etag: '"v1"' });
-
-    expect(requests[0].headers["if-match"]).toBe('"v1"');
-  });
-
-  it("R2に未作成だったなら、その間に他端末が作っていたら書かないようIf-None-Matchを付ける", async () => {
-    const { fetchFn, requests } = fakeFetch([{ status: 200 }]);
-
-    await client(fetchFn).upload(remoteLedger, null);
-
-    expect(requests[0].headers["if-none-match"]).toBe("*");
-  });
-});
 
 describe("syncWithR2", () => {
   it("リモートとマージした結果をローカルとR2の両方に書き戻す", async () => {
@@ -245,7 +237,43 @@ describe("syncWithR2", () => {
     expect(JSON.parse(requests[3].body!)).toStrictEqual(merged);
   });
 
-  it("他端末との書き込みの重なりが続いたら、諦めて同期失敗にする", async () => {
+  it("ブラウザのキャッシュに古い版が残っていても、R2の今の版を読んで書く", async () => {
+    const store = new HistoryStore(fakeStorage());
+    const localTransfer = {
+      transferredAt: 5,
+      from: { id: "100", name: "お財布" },
+      to: { id: "101", name: "積立" },
+      amount: 1000,
+    };
+    const otherTransfer = { ...localTransfer, transferredAt: 6, amount: 2000 };
+    await store.recordTransfer(localTransfer);
+    const fetchFn = cachedR2(
+      { body: JSON.stringify(emptyLedger), etag: '"v1"' },
+      { body: JSON.stringify({ ...emptyLedger, transfers: [otherTransfer] }), etag: '"v2"' },
+    );
+
+    const merged = await syncWithR2(store, client(fetchFn));
+
+    expect(merged.transfers).toStrictEqual([localTransfer, otherTransfer]);
+  });
+
+  it("R2がETagを弱めて返しても、読んだ版を条件に書ける", async () => {
+    const store = new HistoryStore(fakeStorage());
+    const localTransfer = {
+      transferredAt: 5,
+      from: { id: "100", name: "お財布" },
+      to: { id: "101", name: "積立" },
+      amount: 1000,
+    };
+    await store.recordTransfer(localTransfer);
+    const r2 = compressingR2({ body: JSON.stringify(emptyLedger), etag: '"v1"' });
+
+    await syncWithR2(store, client(r2.fetchFn));
+
+    expect(JSON.parse(r2.stored())).toMatchObject({ transfers: [localTransfer] });
+  });
+
+  it("同じ版を読んでは断られることが続いたら、諦めて、読み込みが古いことを出す", async () => {
     const store = new HistoryStore(fakeStorage(), () => 777);
     await store.recordTransfer({
       transferredAt: 5,
@@ -259,9 +287,81 @@ describe("syncWithR2", () => {
     ];
     const { fetchFn, requests } = fakeFetch([...conflicted, ...conflicted, ...conflicted]);
 
-    await expect(syncWithR2(store, client(fetchFn))).rejects.toThrow("重なり続けた");
+    await expect(syncWithR2(store, client(fetchFn))).rejects.toMatchObject({
+      message: "R2への保存に失敗: 読み込みが古い版のまま",
+      detail:
+        `PUT ${OBJECT_URL} -> HTTP 412 on 3 attempts ` +
+        '(If-Match: "v1", If-Match: "v1", If-Match: "v1"); ' +
+        "the same ETag every attempt: GET is returning a stale version",
+    });
     expect(requests).toHaveLength(6);
-    await expect(store.loadLastSyncedAt()).resolves.toBeNull();
+    await expect(store.syncStatus.loadLastSyncedAt()).resolves.toBeNull();
+  });
+
+  it("読むたびに版が変わっては断られることが続いたら、他の端末が書き込み続けていると出す", async () => {
+    const store = new HistoryStore(fakeStorage());
+    await store.recordTransfer({
+      transferredAt: 5,
+      from: { id: "100", name: "お財布" },
+      to: { id: "101", name: "積立" },
+      amount: 1000,
+    });
+    const readThenRefused = (etag: string): FakeResponse[] => [
+      { status: 200, body: JSON.stringify(emptyLedger), etag },
+      { status: 412 },
+    ];
+    const { fetchFn } = fakeFetch([
+      ...readThenRefused('"v1"'),
+      ...readThenRefused('"v2"'),
+      ...readThenRefused('"v3"'),
+    ]);
+
+    await expect(syncWithR2(store, client(fetchFn))).rejects.toMatchObject({
+      message: "R2への保存に失敗: 他端末の書き込みと重なり続けた",
+      detail:
+        `PUT ${OBJECT_URL} -> HTTP 412 on 3 attempts ` +
+        '(If-Match: "v1", If-Match: "v2", If-Match: "v3"); ' +
+        "the ETag changed between attempts: another writer is updating the object",
+    });
+  });
+
+  it("R2が未作成のまま断られ続けたら、詳細には未作成を条件に書いたと残す", async () => {
+    const store = new HistoryStore(fakeStorage());
+    const absentThenRefused: FakeResponse[] = [{ status: 404 }, { status: 412 }];
+    const { fetchFn } = fakeFetch([
+      ...absentThenRefused,
+      ...absentThenRefused,
+      ...absentThenRefused,
+    ]);
+
+    await expect(syncWithR2(store, client(fetchFn))).rejects.toMatchObject({
+      detail: expect.stringContaining(
+        "(If-None-Match: *, If-None-Match: *, If-None-Match: *)",
+      ) as string,
+    });
+  });
+
+  it("同期に失敗したら、画面に出せるよう失敗の時刻と要約、詳細を残す", async () => {
+    const store = new HistoryStore(fakeStorage(), () => 777);
+    const { fetchFn } = fakeFetch([
+      { status: 403, body: "<Error><Code>AccessDenied</Code></Error>" },
+    ]);
+
+    await expect(syncWithR2(store, client(fetchFn))).rejects.toThrow("APIトークンに権限がない");
+    await expect(store.syncStatus.loadSyncFailure()).resolves.toStrictEqual({
+      at: 777,
+      summary: "R2からの取得に失敗: APIトークンに権限がない",
+      detail: `GET ${OBJECT_URL} -> HTTP 403 AccessDenied`,
+    });
+  });
+
+  it("R2のエラーでない失敗も、予期しないエラーとして詳細に名前と内容を残す", async () => {
+    const store = new HistoryStore(fakeStorage(), () => 777);
+
+    await expect(syncWithR2(store, client(headersGoneOnWrite))).rejects.toThrow("headers are gone");
+    const failure = await store.syncStatus.loadSyncFailure();
+    expect(failure?.summary).toBe("同期に失敗: 予期しないエラー");
+    expect(failure?.detail).toMatch(/^TypeError: headers are gone/u);
   });
 
   it("同期が完了したら最終同期時刻を記録する", async () => {
@@ -270,15 +370,15 @@ describe("syncWithR2", () => {
 
     await syncWithR2(store, client(fetchFn));
 
-    await expect(store.loadLastSyncedAt()).resolves.toBe(777);
+    await expect(store.syncStatus.loadLastSyncedAt()).resolves.toBe(777);
   });
 
   it("アップロードに失敗したら最終同期時刻は記録しない", async () => {
     const store = new HistoryStore(fakeStorage(), () => 777);
     const { fetchFn } = fakeFetch([{ status: 404 }, { status: 500 }]);
 
-    await expect(syncWithR2(store, client(fetchFn))).rejects.toThrow("R2への保存に失敗しました");
-    await expect(store.loadLastSyncedAt()).resolves.toBeNull();
+    await expect(syncWithR2(store, client(fetchFn))).rejects.toThrow("R2への保存に失敗");
+    await expect(store.syncStatus.loadLastSyncedAt()).resolves.toBeNull();
   });
 
   it("リモートが未作成ならローカルの内容をそのままアップロードする", async () => {
@@ -359,6 +459,18 @@ describe("pushToR2", () => {
     await pushToR2(store, client(fetchFn));
     return store;
   }
+
+  it("自動同期で失敗しても、画面に出せるよう失敗を残す", async () => {
+    const store = await syncedStore();
+    await store.recordTransfer(localTransfer);
+    const { fetchFn } = fakeFetch([{ status: 500 }]);
+
+    await expect(pushToR2(store, client(fetchFn))).rejects.toThrow("R2側の障害");
+    await expect(store.syncStatus.loadSyncFailure()).resolves.toMatchObject({
+      summary: "R2への保存に失敗: R2側の障害",
+      detail: `PUT ${OBJECT_URL} -> HTTP 500`,
+    });
+  });
 
   it("前回同期した版を知らなければ、読んでマージしてから書く", async () => {
     const store = new HistoryStore(fakeStorage());
@@ -468,50 +580,6 @@ describe("pushToR2", () => {
 
     await pushToR2(store, client(fakeFetch([{ status: 200, etag: '"v2"' }]).fetchFn));
 
-    await expect(store.loadLastSyncedAt()).resolves.not.toBeNull();
-  });
-});
-
-describe("parseSyncConfigJson", () => {
-  it("エクスポートした同期設定を読み込める", () => {
-    expect(parseSyncConfigJson(JSON.stringify(config))).toStrictEqual(config);
-  });
-
-  it("objectKeyが無ければデフォルトを補う", () => {
-    const { objectKey: _removed, ...withoutKey } = config;
-
-    expect(parseSyncConfigJson(JSON.stringify(withoutKey))).toStrictEqual({
-      ...config,
-      objectKey: "aozora-history.json",
-    });
-  });
-
-  it("JSONでなければエラーにする", () => {
-    expect(() => parseSyncConfigJson("not json")).toThrow("JSONとして読み込めませんでした");
-  });
-
-  it.each(["accountId", "bucket", "accessKeyId", "secretAccessKey"])(
-    "%s が欠けていたらエラーにする",
-    (field) => {
-      const broken = { ...config, [field]: undefined };
-
-      expect(() => parseSyncConfigJson(JSON.stringify(broken))).toThrow(
-        "同期設定の形式が正しくありません",
-      );
-    },
-  );
-
-  it("空文字のフィールドはエラーにする", () => {
-    const broken = { ...config, accountId: "" };
-
-    expect(() => parseSyncConfigJson(JSON.stringify(broken))).toThrow(
-      "同期設定の形式が正しくありません",
-    );
-  });
-
-  it("台帳のJSONを渡してもエラーにする", () => {
-    expect(() => parseSyncConfigJson(JSON.stringify(emptyLedger))).toThrow(
-      "同期設定の形式が正しくありません",
-    );
+    await expect(store.syncStatus.loadLastSyncedAt()).resolves.not.toBeNull();
   });
 });

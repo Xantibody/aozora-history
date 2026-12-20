@@ -1,90 +1,10 @@
-import { sha256Hex, signRequest } from "./sigv4.ts";
+import type { R2Client, RemoteLedger, UploadResult } from "./r2client.ts";
+import { R2Error, describeCause, r2ConflictError } from "./r2error.ts";
 import type { HistoryStore } from "./storage.ts";
 import type { LedgerData } from "../domain/merge.ts";
+import { describePrecondition } from "./r2client.ts";
 import { mergeLedgers } from "../domain/merge.ts";
-import { parseLedgerJson } from "../domain/serialization.ts";
-
-export interface SyncConfig {
-  accountId: string;
-  bucket: string;
-  objectKey: string;
-  accessKeyId: string;
-  secretAccessKey: string;
-}
-
-export const DEFAULT_OBJECT_KEY = "aozora-history.json";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value !== "";
-}
-
-function parseJsonOrThrow(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error("JSONとして読み込めませんでした");
-  }
-}
-
-/** エクスポートした同期設定JSONを検証しつつ読み込む */
-export function parseSyncConfigJson(text: string): SyncConfig {
-  const parsed = parseJsonOrThrow(text);
-  if (!isRecord(parsed)) {
-    throw new Error("同期設定の形式が正しくありません");
-  }
-  const { accountId, bucket, objectKey, accessKeyId, secretAccessKey } = parsed;
-  if (
-    !isNonEmptyString(accountId) ||
-    !isNonEmptyString(bucket) ||
-    !isNonEmptyString(accessKeyId) ||
-    !isNonEmptyString(secretAccessKey)
-  ) {
-    throw new Error("同期設定の形式が正しくありません");
-  }
-  return {
-    accountId,
-    bucket,
-    objectKey: isNonEmptyString(objectKey) ? objectKey : DEFAULT_OBJECT_KEY,
-    accessKeyId,
-    secretAccessKey,
-  };
-}
-
-export interface FetchResponse {
-  status: number;
-  ok: boolean;
-  headers: { get: (name: string) => string | null };
-  text: () => Promise<string>;
-}
-
-/** R2上の台帳と、それを読んだときの版(ETag) */
-export interface RemoteLedger {
-  data: LedgerData;
-  etag: string | null;
-}
-
-const HTTP_NOT_FOUND = 404;
-const HTTP_PRECONDITION_FAILED = 412;
-
-export type FetchLike = (
-  url: string,
-  init: { method: string; headers: Record<string, string>; body?: string },
-) => Promise<FetchResponse>;
-
-/**
- * 読んだ版から変わっていないときだけ書く条件。他端末の書き込みを上書きで消さないため。
- * ETagが取れなかったときは条件を付けられないので、従来どおり上書きする
- */
-function preconditionOf(base: BaseVersion | null): Record<string, string> {
-  if (base === null) {
-    return { "if-none-match": "*" };
-  }
-  return base.etag === null ? {} : { "if-match": base.etag };
-}
+import { sha256Hex } from "./sigv4.ts";
 
 /** 最後に同期したR2の版と、そのときの台帳の内容 */
 export interface SyncedVersion {
@@ -93,92 +13,6 @@ export interface SyncedVersion {
   etag: string;
   /** 台帳のJSONのSHA-256 */
   digest: string;
-}
-
-/** 書き込みの元にしたR2の版 */
-type BaseVersion = Pick<RemoteLedger, "etag">;
-
-/**
- * etag: 書けた。書いた版(応答から取れなければnull)
- * conflict: 読んだ版の後に他端末が書いていたため、書かなかった
- */
-type UploadResult = { etag: string | null } | "conflict";
-
-interface RequestOptions {
-  body?: string;
-  headers?: Record<string, string>;
-}
-
-export class R2Client {
-  private readonly config: SyncConfig;
-
-  private readonly fetchFn: FetchLike;
-
-  private readonly now: () => Date;
-
-  public constructor(config: SyncConfig, fetchFn: FetchLike, now: () => Date) {
-    this.config = config;
-    this.fetchFn = fetchFn;
-    this.now = now;
-  }
-
-  /** 同期先。覚えた版が同じ同期先のものか確かめるのに使う */
-  public get target(): string {
-    const { accountId, bucket, objectKey } = this.config;
-    return `${accountId}/${bucket}/${objectKey}`;
-  }
-
-  private async request(method: string, options: RequestOptions = {}): Promise<FetchResponse> {
-    const { body, headers: extraHeaders } = options;
-    const { accountId, bucket, objectKey } = this.config;
-    const url = new URL(`https://${accountId}.r2.cloudflarestorage.com/${bucket}/${objectKey}`);
-    const payloadHash = await sha256Hex(body ?? "");
-    const headers = await signRequest({
-      method,
-      url,
-      headers: {
-        "x-amz-content-sha256": payloadHash,
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-        ...extraHeaders,
-      },
-      payloadHash,
-      accessKeyId: this.config.accessKeyId,
-      secretAccessKey: this.config.secretAccessKey,
-      region: "auto",
-      service: "s3",
-      date: this.now(),
-    });
-    return this.fetchFn(url.toString(), { method, headers, body });
-  }
-
-  /** 同期データが未作成(404)ならnullを返す */
-  public async download(): Promise<RemoteLedger | null> {
-    const res = await this.request("GET");
-    if (res.status === HTTP_NOT_FOUND) {
-      return null;
-    }
-    if (!res.ok) {
-      throw new Error(`R2からの取得に失敗しました (HTTP ${res.status})`);
-    }
-    // オブジェクトキーの指定ミスなどで別のデータが置かれていても、
-    // マージ経由でローカルの記録を壊さないよう検証してから取り込む
-    return { data: parseLedgerJson(await res.text()), etag: res.headers.get("etag") };
-  }
-
-  /** base は書き戻しの元にした版。R2がその版のままのときだけ書く */
-  public async upload(data: LedgerData, base: BaseVersion | null): Promise<UploadResult> {
-    const res = await this.request("PUT", {
-      body: JSON.stringify(data),
-      headers: preconditionOf(base),
-    });
-    if (res.status === HTTP_PRECONDITION_FAILED) {
-      return "conflict";
-    }
-    if (!res.ok) {
-      throw new Error(`R2への保存に失敗しました (HTTP ${res.status})`);
-    }
-    return { etag: res.headers.get("etag") };
-  }
 }
 
 // AIDEV-NOTE: 順序まで含めた文字列比較。マージは並びを揃えるので同じ内容なら一致し、
@@ -220,12 +54,12 @@ async function finishSync(
   client: R2Client,
   { data, etag }: RemoteLedger,
 ): Promise<void> {
-  await store.markSynced(
+  await store.syncStatus.markSynced(
     etag === null ? null : { target: client.target, etag, digest: await digestOf(data) },
   );
 }
 
-/** 他端末の同期と重なり続けたときに諦めるまでの試行回数 */
+/** R2が読んだ版から変わり続けたときに諦めるまでの試行回数 */
 const MAX_SYNC_ATTEMPTS = 3;
 
 /** R2を読み、ローカルとマージする */
@@ -241,24 +75,47 @@ async function readAndMerge(store: HistoryStore, client: R2Client): Promise<Sync
 async function syncAttempt(
   store: HistoryStore,
   client: R2Client,
-  attemptsLeft: number,
+  preconditions: string[],
 ): Promise<LedgerData> {
   const sides = await readAndMerge(store, client);
   const result = await writeBack(store, client, sides);
   if (result === "conflict") {
-    if (attemptsLeft <= 1) {
-      throw new Error("他端末の同期と重なり続けたため、R2へ保存できませんでした");
+    const tried = [...preconditions, describePrecondition(sides.remote)];
+    if (tried.length >= MAX_SYNC_ATTEMPTS) {
+      throw r2ConflictError(client.url, tried);
     }
-    // 他端末の書き込みを取り込み直す。ローカルへ書いた分は和集合なので次の回でも残る
-    return syncAttempt(store, client, attemptsLeft - 1);
+    // R2の今の版を読み直してマージし直す。ローカルへ書いた分は和集合なので次の回でも残る
+    return syncAttempt(store, client, tried);
   }
   await finishSync(store, client, { data: sides.merged, etag: result.etag });
   return sides.merged;
 }
 
+/** 画面に出す要約と、調べるための詳細。R2の失敗でなければ、どこで起きたかをスタックに頼る */
+function failureOf(error: unknown): { summary: string; detail: string } {
+  if (error instanceof R2Error) {
+    return { summary: error.message, detail: error.detail };
+  }
+  const stack = error instanceof Error && error.stack !== undefined ? `\n${error.stack}` : "";
+  return { summary: "同期に失敗: 予期しないエラー", detail: `${describeCause(error)}${stack}` };
+}
+
+/**
+ * 失敗を残す。backgroundの自動同期とダッシュボードを開いたときの同期は呼び出し元に
+ * 画面がなく、残さなければ失敗に誰も気づけない
+ */
+async function keepFailure(store: HistoryStore, error: unknown): Promise<void> {
+  await store.syncStatus.markSyncFailed(failureOf(error));
+}
+
 /** ローカルとR2をマージし、両方へ書き戻す */
-export function syncWithR2(store: HistoryStore, client: R2Client): Promise<LedgerData> {
-  return syncAttempt(store, client, MAX_SYNC_ATTEMPTS);
+export async function syncWithR2(store: HistoryStore, client: R2Client): Promise<LedgerData> {
+  try {
+    return await syncAttempt(store, client, []);
+  } catch (error) {
+    await keepFailure(store, error);
+    throw error;
+  }
 }
 
 /** 覚えた版を条件にローカルを書く。その版の後に他端末が書いていたらnull */
@@ -287,8 +144,13 @@ async function pushOverVersion(
 // AIDEV-NOTE: ローカルは和集合のマージと削除のtombstoneでしか変わらず、同期した内容を
 // 失わない。これが崩れる書き換え(マージせずに台帳を差し替える等)を足すと、R2の記録を消す
 export async function pushToR2(store: HistoryStore, client: R2Client): Promise<LedgerData> {
-  const version = await store.loadSyncedVersion();
-  const pushed =
-    version?.target === client.target ? await pushOverVersion(store, client, version) : null;
-  return pushed ?? syncWithR2(store, client);
+  try {
+    const version = await store.syncStatus.loadSyncedVersion();
+    const pushed =
+      version?.target === client.target ? await pushOverVersion(store, client, version) : null;
+    return pushed ?? (await syncAttempt(store, client, []));
+  } catch (error) {
+    await keepFailure(store, error);
+    throw error;
+  }
 }

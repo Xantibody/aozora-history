@@ -4,7 +4,7 @@
 import type { BalanceSnapshot, TransferRecord } from "../domain/ledger.ts";
 import type { DashboardData, DashboardHandlers, ThemePreference } from "./render.ts";
 import type { StatementEntry } from "../domain/statement.ts";
-import type { SyncConfig } from "../infrastructure/r2sync.ts";
+import type { SyncConfig } from "../infrastructure/r2client.ts";
 import { renderDashboard } from "./render.ts";
 import { vi } from "vitest";
 
@@ -164,6 +164,7 @@ export function data(overrides: Partial<DashboardData> = {}): DashboardData {
     deletions: {},
     syncConfig: null,
     lastSyncedAt: null,
+    syncFailure: null,
     debugMode: false,
     theme: "system",
     lastCollect: null,
