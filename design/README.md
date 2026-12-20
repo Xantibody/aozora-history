@@ -63,6 +63,29 @@
 
 集計が2つ増え、ページ構成も ホーム / ログ / 設定 に変わるため、移行の手間は最も大きい。
 
+## 案C のブラッシュアップ
+
+3案のうち案C で進める。部品をライブラリから借りた場合の見え方を5通り作り、キャンバスの2ページ目に並べた。
+サイズは esbuild で minify したバンドルを gzip して測った値(2026-12-20)。いまのダッシュボードは JS 29.8KB・CSS 7.1KB。
+
+| 例                  | 主な部品                                                      | 増えるJS                   | 増えるCSS |
+| ------------------- | ------------------------------------------------------------- | -------------------------- | --------- |
+| C-1 定番(React)     | shadcn/ui(Radix)・Tremor(Recharts)・cmdk・Vaul・Sonner        | +257KB(Preact なら +196KB) | なし      |
+| C-2 動き(React)     | Nivo Sankey・Nivo Pie・Motion・NumberFlow                     | +217KB                     | なし      |
+| C-3 かわいく(React) | HeroUI v3(React Aria)・Embla・Vaul・Recharts RadialBar        | +262KB                     | なし      |
+| C-4 daisyUI         | daisyUI 5(Tailwind プラグイン)のクラス                        | 0                          | +11KB     |
+| C-5 Open Props      | Open Props のトークンと popover・dialog・details・scroll-snap | 0                          | +1〜4KB   |
+
+React を入れる3例は、描画の約40モジュールと DOM テスト(約2,900行)を書き直すことになる。
+React 単体で +67.6KB、Recharts だけで +111KB あり、配布サイズを増やさない方針とぶつかる。
+
+C-4 を土台にして、C-5 の標準要素を足すのがよい。
+
+- JS は増やさず CSS +11KB だけで済む。描画モジュールと DOM テストの骨組みを残したまま、クラスを差し替えていける
+- 開閉は `<dialog>`・`<details>`・scroll-snap に任せる。どれもいまの下限 Firefox 109 で動く
+- popover(Firefox 125)と View Transitions(Firefox 144)は、下限を上げるときに足す
+- React にしたくなったら Preact(+6.5KB)にして、グラフは自前の SVG のまま
+
 ## アイコン候補
 
 いまの `src/icon.svg` は16px(ツールバー)で雲の顔・¥・矢印が潰れる。
@@ -73,5 +96,14 @@
 | `icons/icon-1-transfer.svg` | 二段振替     | 口座を表す白い帯2本と、上から下へ移す矢印           |
 | `icons/icon-2-ring.svg`     | わけるリング | 3色に分かれた輪と¥。輪の色は口座色の暗所用から取る  |
 | `icons/icon-3-cloud.svg`    | 雲の振替     | いまの雲を残し、顔とコインを雲の中の ⇄ に置き換える |
+
+もう少し親しみのある形として、顔とほっぺを付けた3案も足した。
+16pxでは顔が消えても、雲・がま口・ぶたの形だけで見分けられるようにしてある。
+
+| ファイル                       | 名前         | 形                                                      |
+| ------------------------------ | ------------ | ------------------------------------------------------- |
+| `icons/icon-4-cloud-face.svg`  | ふわ雲       | いまの雲を主役にして笑顔とほっぺを足す。¥コインは小さく |
+| `icons/icon-5-clasp-purse.svg` | がま口       | お財布をがま口にして顔を付ける。口金の玉が目印          |
+| `icons/icon-6-piggy.svg`       | こぶた貯金箱 | 背中の口へ¥コインが入るところ。「分けて貯める」を表す   |
 
 決めたものを `src/icon.svg` に上書きすれば差し替わる(`manifest.firefox.json` はこのファイルを参照する)。
