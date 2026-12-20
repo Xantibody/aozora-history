@@ -15,8 +15,8 @@
     let
       # NOTE: url and hash are auto-updated by .github/workflows/update-flake-amo.yml
       # (empty until the first release is published on AMO)
-      amoUrl = "https://addons.mozilla.org/firefox/downloads/file/5411065/aozora_history-0.14.1.xpi";
-      amoHash = "sha256-RJz9hSndLe/eJ5cWQp9h5DAJ7a3NGKN9gFZ/Uvzs4ig=";
+      amoUrl = "https://addons.mozilla.org/firefox/downloads/file/5438544/aozora_history-0.14.4.xpi";
+      amoHash = "sha256-KRJcxsbR4a0+JyicBR5bcbs0qrRz/XPo07JV7xXcrQk=";
     in
     flake-utils.lib.eachDefaultSystem (
       system:
