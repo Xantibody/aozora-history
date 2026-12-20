@@ -106,6 +106,12 @@ function statementLines(log: LogEntry[]): StatementLine[] {
   return log.filter((entry): entry is StatementLine => entry.kind === "statement");
 }
 
+type ExternalLine = Extract<LogEntry, { kind: "external" }>;
+
+function externalLines(log: LogEntry[]): ExternalLine[] {
+  return log.filter((entry): entry is ExternalLine => entry.kind === "external");
+}
+
 describe("logEntries", () => {
   it("同じお金の動きを代表口座の明細と残高変動で二重に並べない", () => {
     // 代表口座の明細が説明している出金なので、行は1つでよい
@@ -159,6 +165,31 @@ describe("logEntries", () => {
 
     // 合算の1行ではなく、いつ何にいくら使ったかが分かる2行が残る
     expect(kinds(log)).toStrictEqual(["statement", "statement"]);
+  });
+
+  it("明細が残高変動の一部だけを説明するなら、残高変動の行には残りだけを出す", () => {
+    // 7/12と7/16に下ろした35,000円のうち、取り込めた明細は7/12の15,000円だけ。
+    // 明細の行と残高変動の行で、同じ15,000円を2回数えない
+    const wide: BalanceSnapshot[] = [
+      {
+        takenAt: new Date(2026, 6, 11, 9, 0).getTime(),
+        updatedAt: null,
+        accounts: [{ id: "133331", name: "01: お財布", balance: 135_000 }],
+      },
+      {
+        takenAt: new Date(2026, 6, 19, 9, 0).getTime(),
+        updatedAt: null,
+        accounts: [{ id: "133331", name: "01: お財布", balance: 100_000 }],
+      },
+    ];
+    const statements: StatementEntry[] = [
+      { ...atmWithdrawal, valueDate: "2026-07-12", amount: -15_000, balance: 120_000 },
+    ];
+
+    const log = logOf({ snapshots: wide, transfers: [], statements, placeAt: dayStart });
+
+    expect(externalLines(log).map((line) => line.amount)).toStrictEqual([-20_000]);
+    expect(statementLines(log).map((line) => line.account?.accountId)).toStrictEqual(["133331"]);
   });
 
   it("複数口座の動きが同じ区間に重なったら畳まない(どちらの金か決められない)", () => {
@@ -437,10 +468,9 @@ describe("logEntries", () => {
 
       const log = logOf({ snapshots: split, transfers: [], statements, placeAt: endOfDay });
 
-      // 先の区間は区間の決まらない明細が混ざるので、入金と出金を足し合わせられない。
-      // 後の区間は 7/16 の2件で付く
-      const external = log.filter((entry) => entry.kind === "external");
-      expect(external.map((entry) => entry.change.externalDelta)).toStrictEqual([-20_000]);
+      // 先の区間は、残高で区間の決まった 7/15 の2件だけで付く(区間の決まらない 7/16 の
+      // 明細は足さない)。後の区間は 7/16 の2件で付く
+      expect(externalLines(log)).toStrictEqual([]);
     });
   });
 

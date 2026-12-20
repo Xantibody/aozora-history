@@ -152,8 +152,68 @@ function foldWith(folding: Folding, match: Match): number {
 }
 
 /**
+ * 説明の付かなかった変動のうち、その区間に済んだと残高から分かる明細で一部を
+ * 説明できるもの。口座が分かっている明細はその口座の変動に、分からない明細は
+ * 区間に説明の付かない変動が1つしかないときだけその変動に当てる
+ */
+function partOf(open: BalanceChange[], line: PlacedStatement): BalanceChange | undefined {
+  const inInterval = open.filter((change) => change.toTakenAt === line.closesAt);
+  if (line.account !== undefined) {
+    const { accountId } = line.account;
+    return inInterval.find((change) => change.accountId === accountId);
+  }
+  return inInterval.length === 1 ? inInterval[0] : undefined;
+}
+
+/** まだ畳んでいない変動ごとに、その一部を説明する明細。明細には口座を書き込む */
+function partsOf(folding: Folding): Map<BalanceChange, PlacedStatement[]> {
+  const open = folding.changes.filter((change) => !folding.folded.has(change));
+  const parts = new Map<BalanceChange, PlacedStatement[]>();
+  for (const line of folding.placed.filter((candidate) => candidate.explains === undefined)) {
+    const change = partOf(open, line);
+    if (change !== undefined) {
+      line.account ??= { accountId: change.accountId, accountName: change.accountName };
+      parts.set(change, [...(parts.get(change) ?? []), line]);
+    }
+  }
+  return parts;
+}
+
+/**
+ * 明細が一部だけを説明する変動から、その明細の分を差し引いた残り。
+ * 残りがちょうど 0 になれば、その変動は畳む。
+ *
+ * 明細を一部しか取り込めていない区間で、明細の行と残高変動の行が同じ出入りを
+ * 2回数えないようにする
+ */
+function subtractParts(folding: Folding): Map<BalanceChange, number> {
+  const rest = new Map<BalanceChange, number>();
+  for (const [change, lines] of partsOf(folding)) {
+    const left = lines.reduce((sum, line) => sum - line.statement.amount, change.externalDelta);
+    if (left === 0) {
+      for (const line of lines) {
+        line.explains = change;
+      }
+      folding.folded.add(change);
+    } else {
+      rest.set(change, left);
+    }
+  }
+  return rest;
+}
+
+/** 明細と残高変動の突き合わせの結果 */
+export interface Explained {
+  /** 明細で説明が付き、行として出さなくなった変動 */
+  folded: Set<BalanceChange>;
+  /** 明細で一部だけ説明が付いた変動と、説明の付かない残りの額 */
+  rest: Map<BalanceChange, number>;
+}
+
+/**
  * 代表口座の明細と、つかいわけ口座の残高変動を突き合わせて、説明が付いた
- * 残高変動を返す。突き合わせた明細には口座を書き込む(引数を書き換える)。
+ * 残高変動と、一部だけ説明が付いた変動の残りを返す。突き合わせた明細には
+ * 口座を書き込む(引数を書き換える)。
  *
  * 代表口座(円普通預金)の残高はつかいわけ口座の合計なので、代表口座に残高が
  * 動く取引は必ずどれかのつかいわけ口座の残高も同じだけ動かす。突き合わせずに
@@ -169,10 +229,7 @@ function foldWith(folding: Folding, match: Match): number {
  * 取り込めていない入出金や、複数口座の動きが同じ区間に重なった場合を、
  * 隠して無かったことにはしない
  */
-export function foldExplained(
-  changes: BalanceChange[],
-  placed: PlacedStatement[],
-): Set<BalanceChange> {
+export function foldExplained(changes: BalanceChange[], placed: PlacedStatement[]): Explained {
   const folding: Folding = { changes, placed, folded: new Set() };
   let chosen = 1;
   while (chosen > 0) {
@@ -180,5 +237,6 @@ export function foldExplained(
     foldWith(folding, summedMatch);
     chosen = foldWith(folding, ownAccountMatch);
   }
-  return folding.folded;
+  const rest = subtractParts(folding);
+  return { folded: folding.folded, rest };
 }

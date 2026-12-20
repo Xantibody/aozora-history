@@ -174,13 +174,13 @@ export function readExternals(input: ExternalInput): ExternalReading {
   const changes = input.changes.filter((change) => change.externalDelta !== 0);
   const placed = placeStatements(input);
   const linesOf = accountLinesOf(input.snapshots, input.statements);
-  const folded = foldExplained(changes, placed);
+  const { folded, rest } = foldExplained(changes, placed);
   return {
     statements: placed,
     changes: changes
       .filter((change) => !folded.has(change))
       .map((change) => {
-        const amount = change.externalDelta;
+        const amount = rest.get(change) ?? change.externalDelta;
         return { change, amount, counterparty: counterpartyIn(linesOf(change), amount) };
       }),
     pinned: new Set(changes.filter((change) => breakdownIn(linesOf(change), change).length > 0)),
