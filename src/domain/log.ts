@@ -71,7 +71,10 @@ export interface LogInput {
    * つかいわけ口座の明細は代表口座の明細がどの口座の動きかを読むのに使う
    */
   statements: StatementEntry[];
-  /** 明細は起算日しか持たないため、その日のどの時刻に置くかは呼び出し側が決める */
+  /**
+   * 明細は起算日しか持たないため、その日のどの時刻に置くかは呼び出し側が決める。
+   * 同じ日の残高記録より前に済んだと残高から分かる明細は、それより前には置かない
+   */
   placeAt: (valueDate: string) => number | null;
   /** つかいわけ口座の入出金の設定。取り込めていなければ無い */
   tranMapping?: TranMapping | null;
@@ -167,7 +170,10 @@ function placeStatements(input: LogInput): PlacedStatement[] {
     const at = input.placeAt(statement.valueDate);
     if (at !== null) {
       const closesAt = closingTime(statement);
-      placed.push({ statement, at, ...scopeOf(input, names, statement), closesAt });
+      // 同じ日の記録より前に済んだと残高から分かれば、その記録の時刻に寄せる。
+      // 拾い直した振替と同じ置き方で、記録の行より後の出来事に見せない
+      const settledAt = Math.min(at, closesAt ?? at);
+      placed.push({ statement, at: settledAt, ...scopeOf(input, names, statement), closesAt });
     }
   }
   return placed;

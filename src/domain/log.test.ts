@@ -238,6 +238,14 @@ describe("logEntries", () => {
     expect(kinds(log)).toStrictEqual(["statement", "transfer"]);
   });
 
+  it("同じ日の残高記録より前に済んだ明細は、記録の時刻に置く(記録の行より後に並べない)", () => {
+    // 21:00 の記録の残高 100,000 は、この出金が済んだあとの残高。日の終わりに置くと、
+    // 出金を反映した記録より後の出来事に見える
+    const log = logOf({ snapshots, transfers: [], statements: [atmWithdrawal], placeAt: endOfDay });
+
+    expect(statementLines(log).map((line) => line.at)).toStrictEqual([snapshots[1].takenAt]);
+  });
+
   it("明細を日の終わりに置いても、その日の残高変動と突き合わせる", () => {
     // 並びを整えるために置く時刻は動かせる。突き合わせは起算日で見るため、
     // 21時のスナップショットより後ろ(23:59)に置いても二重には並ばない
