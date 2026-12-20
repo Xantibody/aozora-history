@@ -36,6 +36,7 @@ interface Request {
   method: string;
   headers: Record<string, string>;
   body?: string;
+  cache?: RequestCache;
 }
 
 interface FakeResponse {
@@ -48,22 +49,50 @@ function headersOf(etag?: string): FetchResponse["headers"] {
   return { get: (name) => (name.toLowerCase() === "etag" ? (etag ?? null) : null) };
 }
 
+function toResponse(res: FakeResponse): FetchResponse {
+  return {
+    status: res.status,
+    ok: res.status >= 200 && res.status < 300,
+    headers: headersOf(res.etag),
+    text: () => Promise.resolve(res.body ?? ""),
+  };
+}
+
 function fakeFetch(responses: FakeResponse[]): {
   fetchFn: FetchLike;
   requests: Request[];
 } {
   const requests: Request[] = [];
   const fetchFn: FetchLike = (url, init) => {
-    requests.push({ url, method: init.method, headers: init.headers, body: init.body });
-    const res = responses[requests.length - 1] ?? { status: 200 };
-    return Promise.resolve({
-      status: res.status,
-      ok: res.status >= 200 && res.status < 300,
-      headers: headersOf(res.etag),
-      text: () => Promise.resolve(res.body ?? ""),
-    });
+    const { method, headers, body, cache } = init;
+    requests.push({ url, method, headers, body, cache });
+    return Promise.resolve(toResponse(responses[requests.length - 1] ?? { status: 200 }));
   };
   return { fetchFn, requests };
+}
+
+interface StoredObject {
+  body: string;
+  etag: string;
+}
+
+/**
+ * ブラウザのHTTPキャッシュ越しのR2。キャッシュを断らないGETには、キャッシュに残った古い版を返す。
+ * PUTのIf-MatchはR2の今の版と比べる
+ */
+function cachedR2(cached: StoredObject, current: StoredObject): FetchLike {
+  let latest = current;
+  return (_url, init) => {
+    if (init.method === "GET") {
+      const served = init.cache === "no-store" ? latest : cached;
+      return Promise.resolve(toResponse({ status: 200, ...served }));
+    }
+    if (init.headers["if-match"] !== latest.etag) {
+      return Promise.resolve(toResponse({ status: 412 }));
+    }
+    latest = { body: init.body ?? "", etag: `${latest.etag}+` };
+    return Promise.resolve(toResponse({ status: 200, etag: latest.etag }));
+  };
 }
 
 function noop(): void {
@@ -131,6 +160,14 @@ describe("R2Client", () => {
     expect(requests[0].headers["x-amz-content-sha256"]).toBe(
       "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     );
+  });
+
+  it("R2を読むときはブラウザのキャッシュを使わない", async () => {
+    const { fetchFn, requests } = fakeFetch([{ status: 404 }]);
+
+    await client(fetchFn).download();
+
+    expect(requests[0].cache).toBe("no-store");
   });
 
   it("404はまだ同期データがないものとしてnullを返す", async () => {
@@ -243,6 +280,26 @@ describe("syncWithR2", () => {
     expect(requests.map((request) => request.method)).toStrictEqual(["GET", "PUT", "GET", "PUT"]);
     expect(requests[3].headers["if-match"]).toBe('"v2"');
     expect(JSON.parse(requests[3].body!)).toStrictEqual(merged);
+  });
+
+  it("ブラウザのキャッシュに古い版が残っていても、R2の今の版を読んで書く", async () => {
+    const store = new HistoryStore(fakeStorage());
+    const localTransfer = {
+      transferredAt: 5,
+      from: { id: "100", name: "お財布" },
+      to: { id: "101", name: "積立" },
+      amount: 1000,
+    };
+    const otherTransfer = { ...localTransfer, transferredAt: 6, amount: 2000 };
+    await store.recordTransfer(localTransfer);
+    const fetchFn = cachedR2(
+      { body: JSON.stringify(emptyLedger), etag: '"v1"' },
+      { body: JSON.stringify({ ...emptyLedger, transfers: [otherTransfer] }), etag: '"v2"' },
+    );
+
+    const merged = await syncWithR2(store, client(fetchFn));
+
+    expect(merged.transfers).toStrictEqual([localTransfer, otherTransfer]);
   });
 
   it("他端末との書き込みの重なりが続いたら、諦めて同期失敗にする", async () => {

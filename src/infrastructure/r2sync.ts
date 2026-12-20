@@ -72,7 +72,7 @@ const HTTP_PRECONDITION_FAILED = 412;
 
 export type FetchLike = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body?: string },
+  init: { method: string; headers: Record<string, string>; body?: string; cache?: RequestCache },
 ) => Promise<FetchResponse>;
 
 /**
@@ -148,7 +148,9 @@ export class R2Client {
       service: "s3",
       date: this.now(),
     });
-    return this.fetchFn(url.toString(), { method, headers, body });
+    // AIDEV-NOTE: R2の応答はCache-Controlを持たないため、Firefoxは古いGETを推測で
+    // 使い回す。その版をIf-Matchにすると、R2が先へ進んでいる限りPUTが412で断られ続ける
+    return this.fetchFn(url.toString(), { method, headers, body, cache: "no-store" });
   }
 
   /** 同期データが未作成(404)ならnullを返す */
