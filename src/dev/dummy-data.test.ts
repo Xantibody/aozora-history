@@ -139,6 +139,19 @@ describe("dummyData", () => {
     });
   });
 
+  describe.each(["rich", "dense"] as const)("%s を0時台に作ったとき", (scenario) => {
+    it("最終日の出来事を前日のぶんとして2回起こさない", () => {
+      // 最新の記録は now の20分前に取るため、0時20分までは前日の夜になる。
+      // その日付で出来事を拾うと、前日の給与や家賃がもう一度起きてしまう
+      const now = new Date(2026, 10, 28, 0, 5).getTime();
+      const lines = dummyData(scenario, now).ledger.statements.map(
+        (line) => `${String(line.accountId)}:${line.valueDate}:${line.remark}:${line.amount}`,
+      );
+
+      expect(lines.filter((line, index) => lines.indexOf(line) !== index)).toStrictEqual([]);
+    });
+  });
+
   describe.each(["rich", "dense"] as const)("%s の月の流れ", (scenario) => {
     it("どの口座もマイナス残高にならない(銀行は残高を超える出金を通さない)", () => {
       // 出ていくばかりの口座があると、構成比がマイナスになるなど、

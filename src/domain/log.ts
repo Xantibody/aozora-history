@@ -1,15 +1,11 @@
 import type { BalanceChange, BalanceSnapshot, TransferRecord } from "./ledger.ts";
+import type { PlacedStatement, StatementScope } from "./statement-change.ts";
 import { primaryStatements, valueDateOf } from "./statement.ts";
 import type { StatementEntry } from "./statement.ts";
 import type { TranMapping } from "./tran-mapping.ts";
 import { detectBalanceChanges } from "./ledger.ts";
+import { foldExplained } from "./statement-change.ts";
 import { mappedAccount } from "./tran-mapping.ts";
-
-/** その明細を、どのつかいわけ口座の動きとして読むか */
-interface StatementScope {
-  accountId: string;
-  accountName: string;
-}
 
 /** その取引の前後で、口座の残高がいくらからいくらになったか */
 export interface AccountBalance {
@@ -69,22 +65,6 @@ export interface LogInput {
   placeAt: (valueDate: string) => number | null;
   /** つかいわけ口座の入出金の設定。取り込めていなければ無い */
   tranMapping?: TranMapping | null;
-}
-
-/** 起算日は日単位なので、区間の始まりもその日の0時まで広げて見る */
-function startOfDay(ms: number): number {
-  const date = new Date(ms);
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-}
-
-interface PlacedStatement {
-  statement: StatementEntry;
-  at: number;
-  account?: StatementScope;
-  /** 説明した残高変動。口座が先に分かっていても、残高変動との対応は別に持つ */
-  explains?: BalanceChange;
-  /** 入出金の設定のとおりなら受けたはずの口座。決め手にだけ使う */
-  mapped: string | null;
 }
 
 /** 口座IDから口座名を引く。名前は変えられるので、新しいスナップショットのものを採る */
@@ -148,82 +128,6 @@ function placeStatements(input: LogInput): PlacedStatement[] {
     }
   }
   return placed;
-}
-
-const sameSign = (left: number, right: number): boolean => left > 0 === right > 0;
-
-/**
- * その残高変動の区間にあって、まだどの残高変動にも結び付いていない明細。
- * 口座別明細で口座が分かっている明細は、その口座の残高変動にだけ結び付ける。
- *
- * 見るのは置いた時刻ではなく起算日。並びを整えるために日の終わりへ寄せても、
- * どの残高変動を説明する明細かという読みは変わらないため
- */
-function freeLines(placed: PlacedStatement[], change: BalanceChange): PlacedStatement[] {
-  return placed.filter(
-    (line) =>
-      line.explains === undefined &&
-      (line.account === undefined || line.account.accountId === change.accountId) &&
-      startOfDay(line.at) >= startOfDay(change.fromTakenAt) &&
-      startOfDay(line.at) <= change.toTakenAt,
-  );
-}
-
-/**
- * 1件だけで金額がぴたりと合う明細。同額が2件あれば、入出金の設定がこの口座を
- * 指す明細が1件に絞れるときだけそれを選び、絞れなければどちらとも言えないので選ばない
- */
-function singleMatch(placed: PlacedStatement[], change: BalanceChange): PlacedStatement[] {
-  const exact = freeLines(placed, change).filter(
-    (line) => line.statement.amount === change.externalDelta,
-  );
-  if (exact.length === 1) {
-    return exact;
-  }
-  const mapped = exact.filter((line) => line.mapped === change.accountId);
-  return mapped.length === 1 ? mapped : [];
-}
-
-/** 区間内の同じ向きの明細を合わせてちょうど説明できるなら、その全部 */
-function summedMatch(placed: PlacedStatement[], change: BalanceChange): PlacedStatement[] {
-  const lines = freeLines(placed, change).filter((line) =>
-    sameSign(line.statement.amount, change.externalDelta),
-  );
-  const total = lines.reduce((sum, line) => sum + line.statement.amount, 0);
-  return lines.length > 0 && total === change.externalDelta ? lines : [];
-}
-
-/**
- * 代表口座の明細と、つかいわけ口座の残高変動を突き合わせて、説明が付いた
- * 残高変動を返す。突き合わせた明細には口座を書き込む(引数を書き換える)。
- *
- * 代表口座(円普通預金)の残高はつかいわけ口座の合計なので、代表口座に残高が
- * 動く取引は必ずどれかのつかいわけ口座の残高も同じだけ動かす。突き合わせずに
- * 並べると、ひとつの出来事が明細としても残高変動としても出て二重に見える。
- *
- * 残すのは明細の側。日付・金額・摘要を1件ずつ持っており、スナップショット間隔が
- * 空いて合算された残高変動より情報が多い。代わりに明細が持たない口座を、
- * 突き合わせた相手から補う。
- *
- * 1件で説明が付くものを先に取り、残りを合算で見る。対応が読み切れないものは
- * 畳まない。取り込めていない入出金や、複数口座の動きが同じ区間に重なった場合を、
- * 隠して無かったことにはしない
- */
-function foldExplained(changes: BalanceChange[], placed: PlacedStatement[]): Set<BalanceChange> {
-  const folded = new Set<BalanceChange>();
-  for (const match of [singleMatch, summedMatch]) {
-    for (const change of changes.filter((candidate) => !folded.has(candidate))) {
-      const lines = match(placed, change);
-      for (const line of lines) {
-        line.account ??= { accountId: change.accountId, accountName: change.accountName };
-        line.explains = change;
-      }
-      if (lines.length > 0) {
-        folded.add(change);
-      }
-    }
-  }
-  return folded;
 }
 
 /**
