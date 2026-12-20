@@ -139,12 +139,9 @@ PC・モバイルのFirefox間で記録を共有できる。
 
 ## データの持ち出し
 
-R2上のオブジェクトは素のJSON(`{snapshots, transfers, statements, comments, deletions}`)で、
-wrangler からそのまま取れる。
-
-```sh
-npx wrangler r2 object get <バケット名>/aozora-history.json --file aozora-history.json
-```
+R2上のオブジェクト(既定のキーは`aozora-history.json`)は素のJSON
+(`{snapshots, transfers, statements, comments, deletions}`)で、
+S3互換のクライアントから同期と同じアクセスキーで取れる。
 
 設定画面の「インポート / エクスポート」でできること:
 
