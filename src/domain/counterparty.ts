@@ -16,7 +16,7 @@ function withinDays(statement: StatementEntry, change: BalanceChange): boolean {
 }
 
 /** 口座の明細1件と、それが済んでいた最初の残高記録の時刻(決まらなければ null) */
-interface ClosedLine {
+export interface ClosedLine {
   line: StatementEntry;
   closesAt: number | null;
 }
@@ -54,14 +54,12 @@ function closedBooks(
 export function accountLinesOf(
   snapshots: BalanceSnapshot[],
   statements: StatementEntry[],
-): (change: BalanceChange) => StatementEntry[] {
+): (change: BalanceChange) => ClosedLine[] {
   const books = closedBooks(snapshots, statements);
   return (change) =>
-    (books.get(change.accountId) ?? [])
-      .filter(({ line, closesAt }) =>
-        closesAt === null ? withinDays(line, change) : closesAt === change.toTakenAt,
-      )
-      .map(({ line }) => line);
+    (books.get(change.accountId) ?? []).filter(({ line, closesAt }) =>
+      closesAt === null ? withinDays(line, change) : closesAt === change.toTakenAt,
+    );
 }
 
 /**
@@ -69,17 +67,20 @@ export function accountLinesOf(
  * 自動引落の引落先などが摘要で分かる。区間の明細を金額で1件に絞れたときだけ
  * 摘要を返し、絞れなければ返さない
  */
-export function counterpartyIn(lines: StatementEntry[], change: BalanceChange): string | undefined {
-  const matched = lines.filter((line) => line.amount === change.externalDelta);
-  return matched.length === 1 && matched[0].remark !== "" ? matched[0].remark : undefined;
+export function counterpartyIn(lines: ClosedLine[], change: BalanceChange): string | undefined {
+  const matched = lines.filter(({ line }) => line.amount === change.externalDelta);
+  return matched.length === 1 && matched[0].line.remark !== "" ? matched[0].line.remark : undefined;
 }
 
 /**
  * 区間の口座別明細のうち、口座の外との出入りで、合わせてちょうどこの変動に
- * なるもの。合わなければ空。振替の明細は除く(数えた振替は変動から差し引いてある)
+ * なるもの。合わなければ空。振替の明細は除く(数えた振替は変動から差し引いてある)。
+ * 区間が残高から決まらない明細が混ざれば空にする。起算日だけで区間に入れた明細は
+ * 隣の区間の動きかもしれず、合計がたまたま合っても内訳とは言えない
  */
-export function breakdownIn(lines: StatementEntry[], change: BalanceChange): StatementEntry[] {
-  const outside = lines.filter((line) => !isTransferLine(line));
+export function breakdownIn(lines: ClosedLine[], change: BalanceChange): StatementEntry[] {
+  const settled = lines.every(({ closesAt }) => closesAt === change.toTakenAt);
+  const outside = lines.map(({ line }) => line).filter((line) => !isTransferLine(line));
   const total = outside.reduce((sum, line) => sum + line.amount, 0);
-  return outside.length > 0 && total === change.externalDelta ? outside : [];
+  return settled && outside.length > 0 && total === change.externalDelta ? outside : [];
 }

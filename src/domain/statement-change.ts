@@ -132,8 +132,9 @@ export interface Explained {
   /** 明細で説明が付き、行として出さなくなった変動 */
   folded: Set<BalanceChange>;
   /**
-   * そのうち、どの口座の動きかまで明細で決まった変動。口座の分からない明細は、
-   * 同じ区間で同じ向きの変動が1つしかないときだけ、その口座の動きと決まる
+   * そのうち、どの区間のどの口座の動きかまで明細で決まった変動。区間は残高から
+   * 決まった明細だけを見る。口座の分からない明細は、その区間で同じ向きの変動が
+   * 1つしかないときだけ、その口座の動きと決まる
    */
   pinned: Set<BalanceChange>;
 }
@@ -202,10 +203,10 @@ export function foldExplained(changes: BalanceChange[], placed: PlacedStatement[
     foldWith(folding, summedMatch);
     chosen = foldWith(folding, ownAccountMatch);
   }
-  const pinnedBy = (line: PlacedStatement): boolean =>
-    scoped.has(line) || soleCandidate(changes, line);
+  const pinnedBy = (line: PlacedStatement, change: BalanceChange): boolean =>
+    line.closesAt === change.toTakenAt && (scoped.has(line) || soleCandidate(changes, line));
   const pinned = [...folding.folded].filter((change) =>
-    placed.filter((line) => line.explains === change).every((line) => pinnedBy(line)),
+    placed.filter((line) => line.explains === change).every((line) => pinnedBy(line, change)),
   );
   return { folded: folding.folded, pinned: new Set(pinned) };
 }

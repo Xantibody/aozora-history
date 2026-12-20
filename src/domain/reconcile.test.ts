@@ -332,4 +332,55 @@ describe("振替の拾い直し", () => {
     expect(transfersIn(log)).toStrictEqual(["1→2:100"]);
     expect(statementsIn(log)).toStrictEqual(["3:100"]);
   });
+
+  it("口座は分かっても区間が決まらない代表口座の明細では、振替の組み直しから口座を外さない", () => {
+    // 同じ日にお財布から積立へ100円振り替え、100円の振込が入り、100円下ろした。
+    // お財布の残高が900円と1,000円を行き来したので、どの明細がどの残高記録の前かは
+    // 残高から決まらない。口座別明細を取り込めたのはお財布だけ
+    const snapshots = [
+      snapshot(december(13, 21, 0), { "1": 1000, "2": 1000 }),
+      snapshot(december(14, 10, 0), { "1": 900, "2": 1100 }),
+      snapshot(december(14, 12, 0), { "1": 1000, "2": 1100 }),
+      snapshot(december(14, 14, 0), { "1": 900, "2": 1100 }),
+    ];
+    const statements = [
+      ...accountLines(WALLET.id, [
+        ["2026-12-14", -100, 900, "振替 02: 積立"],
+        ["2026-12-14", 100, 1000, "振込 サンプル"],
+        ["2026-12-14", -100, 900, "ATM"],
+      ]),
+      ...primaryLines([
+        ["2026-12-14", 100, 2100, "振込 サンプル"],
+        ["2026-12-14", -100, 2000, "ATM"],
+      ]),
+    ];
+
+    const { log } = readLedger({ snapshots, transfers: [], statements }, NOW);
+
+    expect(transfersIn(log)).toStrictEqual(["1→2:100"]);
+    expect(log.filter((entry) => entry.kind === "external")).toStrictEqual([]);
+  });
+
+  it("区間が決まらない口座別明細の合計がたまたま合っても、振替の組み直しから口座を外さない", () => {
+    // 同じ日にお財布から積立へ100円振り替え、そのあと出金・入金・出金が100円ずつ続いた。
+    // お財布の残高が行き来したので、どの明細がどの残高記録の前かは残高から決まらない。
+    // 振替以外の明細の合計(-100円)が、最初の区間の差額と同じ額になる
+    const snapshots = [
+      snapshot(december(13, 21, 0), { "1": 1000, "2": 1000 }),
+      snapshot(december(14, 10, 0), { "1": 900, "2": 1100 }),
+      snapshot(december(14, 12, 0), { "1": 800, "2": 1100 }),
+      snapshot(december(14, 14, 0), { "1": 900, "2": 1100 }),
+      snapshot(december(14, 16, 0), { "1": 800, "2": 1100 }),
+    ];
+    const statements = accountLines(WALLET.id, [
+      ["2026-12-14", -100, 900, "振替 02: 積立"],
+      ["2026-12-14", -100, 800, "ATM"],
+      ["2026-12-14", 100, 900, "振込 サンプル"],
+      ["2026-12-14", -100, 800, "ATM"],
+    ]);
+
+    const { log } = readLedger({ snapshots, transfers: [], statements }, NOW);
+
+    expect(transfersIn(log)).toStrictEqual(["1→2:100"]);
+  });
 });
