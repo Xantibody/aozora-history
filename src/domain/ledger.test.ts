@@ -14,8 +14,10 @@ import {
   workspaceSummaries,
 } from "./ledger.ts";
 import { describe, expect, it } from "vitest";
+import type { LogEntry } from "./log.ts";
 import type { SubAccount } from "./parser.ts";
 import { logEntries } from "./log.ts";
+import { readExternals } from "./external.ts";
 
 function accounts(...balances: [string, number][]): SubAccount[] {
   return balances.map(([name, balance], index) => ({ id: String(100 + index), name, balance }));
@@ -555,17 +557,16 @@ describe("sortTransfersDesc", () => {
   });
 });
 
+/** 明細の無い台帳のログ。ダッシュボードと同じく、振替を差し引いた残高変動から組む */
+function logOf(snapshots: BalanceSnapshot[], transfers: TransferRecord[]): LogEntry[] {
+  const changes = detectBalanceChanges(snapshots, transfers);
+  const externals = readExternals({ snapshots, changes, statements: [], placeAt: () => null });
+  return logEntries({ snapshots, transfers, statements: [], externals });
+}
+
 describe("logEntries", () => {
   it("記録がなければ空を返す", () => {
-    expect(
-      logEntries({
-        snapshots: [],
-        transfers: [],
-        changes: [],
-        statements: [],
-        placeAt: () => null,
-      }),
-    ).toStrictEqual([]);
+    expect(logOf([], [])).toStrictEqual([]);
   });
 
   it("振替・外部入出金・残高記録を新しい順の1本のログに統合する", () => {
@@ -574,13 +575,7 @@ describe("logEntries", () => {
     const s2 = snapshot(40, accounts(["お財布", 80], ["積立", 80]));
     const record = transfer({ at: 20, from: ["100", "お財布"], to: ["101", "積立"], amount: 1000 });
 
-    const entries = logEntries({
-      snapshots: [s1, s2],
-      transfers: [record],
-      changes: detectBalanceChanges([s1, s2], [record]),
-      statements: [],
-      placeAt: () => null,
-    });
+    const entries = logOf([s1, s2], [record]);
 
     expect(entries.map((entry) => [entry.kind, entry.at])).toStrictEqual([
       ["external", 40],
@@ -594,13 +589,7 @@ describe("logEntries", () => {
   it("スナップショットのエントリは全口座の合計残高を持つ", () => {
     const snap = snapshot(10, accounts(["お財布", 100], ["積立", 50]));
 
-    const entries = logEntries({
-      snapshots: [snap],
-      transfers: [],
-      changes: detectBalanceChanges([snap], []),
-      statements: [],
-      placeAt: () => null,
-    });
+    const entries = logOf([snap], []);
 
     expect(entries).toStrictEqual([{ kind: "snapshot", at: 10, snapshot: snap, total: 150 }]);
   });
@@ -610,13 +599,7 @@ describe("logEntries", () => {
     const s2 = snapshot(40, accounts(["お財布", 90], ["積立", 60]));
     const record = transfer({ at: 20, from: ["100", "お財布"], to: ["101", "積立"], amount: 10 });
 
-    const entries = logEntries({
-      snapshots: [s1, s2],
-      transfers: [record],
-      changes: detectBalanceChanges([s1, s2], [record]),
-      statements: [],
-      placeAt: () => null,
-    });
+    const entries = logOf([s1, s2], [record]);
 
     expect(entries.filter((entry) => entry.kind === "external")).toStrictEqual([]);
   });
@@ -626,13 +609,7 @@ describe("logEntries", () => {
     const s2 = snapshot(20, accounts(["お財布", 100]));
     const record = transfer({ at: 20, from: ["100", "お財布"], to: ["999", "外"], amount: 0 });
 
-    const entries = logEntries({
-      snapshots: [s1, s2],
-      transfers: [record],
-      changes: detectBalanceChanges([s1, s2], [record]),
-      statements: [],
-      placeAt: () => null,
-    });
+    const entries = logOf([s1, s2], [record]);
 
     expect(entries.map((entry) => entry.kind)).toStrictEqual(["transfer", "snapshot", "snapshot"]);
   });

@@ -1,10 +1,12 @@
 import type { LogEntry, LogInput } from "./log.ts";
 import { describe, expect, it } from "vitest";
 import type { BalanceSnapshot } from "./ledger.ts";
+import type { ExternalInput } from "./external.ts";
 import type { StatementEntry } from "./statement.ts";
 import type { TranMapping } from "./tran-mapping.ts";
 import { detectBalanceChanges } from "./ledger.ts";
 import { logEntries } from "./log.ts";
+import { readExternals } from "./external.ts";
 
 /** "yyyy-MM-dd" をローカル0時に。ダッシュボードが渡しているものと同じ役 */
 function dayStart(valueDate: string): number | null {
@@ -78,9 +80,12 @@ const noMapping: TranMapping = {
   interest: null,
 };
 
-/** 残高変動はダッシュボードと同じく、振替を差し引いて数えたものを渡す(ledger-reading.ts) */
-function logOf(input: Omit<LogInput, "changes">): LogEntry[] {
-  return logEntries({ ...input, changes: detectBalanceChanges(input.snapshots, input.transfers) });
+/** ログに渡す記録。残高変動はダッシュボードと同じく、振替を差し引いて数える(ledger-reading.ts) */
+type LogCase = Omit<ExternalInput, "changes"> & Pick<LogInput, "transfers">;
+
+function logOf(input: LogCase): LogEntry[] {
+  const changes = detectBalanceChanges(input.snapshots, input.transfers);
+  return logEntries({ ...input, externals: readExternals({ ...input, changes }) });
 }
 
 function scoped(statement: StatementEntry, accountId: string): StatementEntry {

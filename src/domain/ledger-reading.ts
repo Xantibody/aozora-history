@@ -4,6 +4,7 @@ import type { ReconcileInput } from "./reconcile.ts";
 import type { TranMapping } from "./tran-mapping.ts";
 import { detectBalanceChanges } from "./ledger.ts";
 import { logEntries } from "./log.ts";
+import { readExternals } from "./external.ts";
 import { reconcile } from "./reconcile.ts";
 import { statementAt } from "./statement.ts";
 
@@ -38,13 +39,14 @@ export interface LedgerReading {
 export function readLedger(records: LedgerRecords, now: number): LedgerReading {
   const { transfers, detected } = reconcile(records);
   const changes = detectBalanceChanges(records.snapshots, transfers);
-  const log = logEntries({
-    snapshots: records.snapshots,
-    transfers,
+  const { snapshots, statements = [] } = records;
+  const externals = readExternals({
+    snapshots,
     changes,
-    statements: records.statements ?? [],
+    statements,
     placeAt: (valueDate) => statementAt(valueDate, now),
     tranMapping: records.tranMapping,
   });
+  const log = logEntries({ snapshots, transfers, statements, externals });
   return { transfers, detected, changes, log };
 }
