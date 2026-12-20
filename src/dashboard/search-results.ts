@@ -53,11 +53,11 @@ function candidateList(ctx: RenderContext, amount: number | null): CommentCandid
   const { comments } = ctx.data;
   if (amount === null) {
     const query = ctx.state.searchQuery;
-    return commentCandidates(comments, ctx.ledger.transfers)
+    return commentCandidates(comments, ctx.reading.transfers)
       .filter((candidate) => candidate.text.includes(query))
       .slice(0, COMMENT_LIMIT);
   }
-  return commentCandidates(comments, ctx.ledger.transfers, amount)
+  return commentCandidates(comments, ctx.reading.transfers, amount)
     .filter((candidate) =>
       candidate.amounts.some((used) => relativeGap(amount, used) <= SAME_SCALE),
     )

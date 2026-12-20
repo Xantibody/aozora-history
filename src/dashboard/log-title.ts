@@ -66,7 +66,7 @@ type TitlePart = Element | string;
 
 function transferTitle(ctx: RenderContext, transfer: TransferRecord): TitlePart[] {
   const parts = [accountName(ctx, transfer.from), arrow(), accountName(ctx, transfer.to)];
-  return isDetected(ctx.ledger, transfer) ? [...parts, detectedBadge(ctx, transfer)] : parts;
+  return isDetected(ctx.reading, transfer) ? [...parts, detectedBadge(ctx, transfer)] : parts;
 }
 
 function externalTitle(

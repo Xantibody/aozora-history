@@ -8,7 +8,7 @@ import { activeSection } from "./tabs.ts";
 import { bottomTabs } from "./bottom-tabs.ts";
 import { header } from "./header.ts";
 import { initialUiState } from "./context.ts";
-import { reconcile } from "../domain/reconcile.ts";
+import { readLedger } from "../domain/ledger-reading.ts";
 import { settingsView } from "./settings.ts";
 import { suggestionList } from "./comment-input.ts";
 
@@ -84,7 +84,7 @@ class DashboardView {
     this.ctx = {
       root,
       data,
-      ledger: reconcile(data),
+      reading: readLedger(data, (options.now ?? Date.now)()),
       // 実際の割り当ては描画のたびに作り直す
       colorOf: (): AccountColor => accountColorAt(0),
       handlers: options.handlers,
@@ -99,9 +99,9 @@ class DashboardView {
 
   public draw(): void {
     const restoreFocus = captureFocus(this.ctx.root);
-    // dataは同期や銀行APIの取得で描画の合間に差し替わるため、毎回照合し直す
-    this.ctx.ledger = reconcile(this.ctx.data);
-    this.ctx.colorOf = colorResolver(this.ctx.data.snapshots, this.ctx.ledger.transfers);
+    // dataは同期や銀行APIの取得で描画の合間に差し替わるため、毎回読み直す
+    this.ctx.reading = readLedger(this.ctx.data, this.ctx.now());
+    this.ctx.colorOf = colorResolver(this.ctx.data.snapshots, this.ctx.reading.transfers);
     drawView(this.ctx);
     restoreFocus?.();
   }

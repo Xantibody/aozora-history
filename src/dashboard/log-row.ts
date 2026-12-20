@@ -61,7 +61,7 @@ function transactionAmount(entry: TransactionEntry): HTMLElement {
  * 残高から作り直されるだけなので、同じ幅のスペーサーで右端を揃える
  */
 function trailingColumn(ctx: RenderContext, entry: TransactionEntry): HTMLElement {
-  if (entry.kind === "transfer" && !isDetected(ctx.ledger, entry.transfer)) {
+  if (entry.kind === "transfer" && !isDetected(ctx.reading, entry.transfer)) {
     return deleteButton(ctx, entry.transfer);
   }
   return el("span", "delete-spacer w-[18px] shrink-0 max-sm:hidden");
@@ -142,7 +142,7 @@ export function transactionRow(ctx: RenderContext, entry: TransactionEntry): HTM
   );
   row.append(slider);
   const swipe =
-    entry.kind === "transfer" && !isDetected(ctx.ledger, entry.transfer)
+    entry.kind === "transfer" && !isDetected(ctx.reading, entry.transfer)
       ? attachSwipeDelete(ctx, { row, slider }, entry.transfer)
       : null;
   attachMemoOpen(row, memo, swipe);

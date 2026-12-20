@@ -202,7 +202,7 @@ function bigBalance(balance: number): HTMLElement {
 
 /** ログページの帯と同じ数え方。2ページで違う合計を出さないための1本 */
 function summariesInPeriod(ctx: RenderContext): WorkspaceSummary[] {
-  return workspaceSummaries(ctx.data.snapshots, ctx.ledger.transfers, (ms) =>
+  return workspaceSummaries(ctx.data.snapshots, ctx.reading.transfers, (ms) =>
     inPeriod(ctx.state, ms),
   );
 }
@@ -213,7 +213,7 @@ function totalSummary(ctx: RenderContext): HTMLElement {
   summary.append(summaryLabel(ctx, workspaceTotals(inside).delta));
   // 大きい数字は期間内最新の合計。期間に記録が無ければ、いまの残高だけは出す
   const shown =
-    inside.length > 0 ? inside : workspaceSummaries(ctx.data.snapshots, ctx.ledger.transfers);
+    inside.length > 0 ? inside : workspaceSummaries(ctx.data.snapshots, ctx.reading.transfers);
   if (shown.length > 0) {
     summary.append(bigBalance(workspaceTotals(shown).balance));
   }

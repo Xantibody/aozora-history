@@ -1,11 +1,11 @@
 import { BTN_PRIMARY, CARD, FINE_PRINT, INK, INK_SOFT, MUTED, el, signedCell } from "./dom.ts";
 import type { ChartSpan, RugMark } from "./trend-chart.ts";
-import { detectBalanceChanges, totalBalancePoints } from "../domain/ledger.ts";
 import { formatShortDateTime, formatTime, formatYen } from "./format.ts";
 import type { BalancePoint } from "../domain/ledger.ts";
 import { MIN_CHART_POINTS } from "./charts.ts";
 import type { RenderContext } from "./context.ts";
 import { inPeriod } from "./period.ts";
+import { totalBalancePoints } from "../domain/ledger.ts";
 import { trendChart } from "./trend-chart.ts";
 
 /**
@@ -38,7 +38,7 @@ function visibleSnapshots(ctx: RenderContext): BalancePoint[] {
  * 凡例と破線を左から順に読み合わせられるよう、選んだあとは時刻順に戻す
  */
 function topEvents(ctx: RenderContext): TrendEvent[] {
-  return detectBalanceChanges(ctx.data.snapshots, ctx.ledger.transfers)
+  return ctx.reading.changes
     .filter((change) => change.externalDelta !== 0 && inPeriod(ctx.state, change.toTakenAt))
     .toSorted((left, right) => Math.abs(right.externalDelta) - Math.abs(left.externalDelta))
     .slice(0, MAX_EVENTS)
@@ -108,7 +108,7 @@ function eventLegend(events: TrendEvent[], withYear: boolean): HTMLElement {
 
 /** 目盛り帯に出す取引。振替は口座間の移動でも「いつ何が動いたか」の手掛かりになる */
 function rugMarks(ctx: RenderContext): RugMark[] {
-  return ctx.ledger.transfers
+  return ctx.reading.transfers
     .filter((transfer) => inPeriod(ctx.state, transfer.transferredAt))
     .map((transfer) => ({
       at: transfer.transferredAt,

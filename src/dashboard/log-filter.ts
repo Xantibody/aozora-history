@@ -4,8 +4,6 @@ import type { LogEntry } from "../domain/log.ts";
 import { counterparty } from "./counterparty.ts";
 import { entryMemo } from "./memo-field.ts";
 import { inPeriod } from "./period.ts";
-import { logEntries } from "../domain/log.ts";
-import { statementAt } from "../domain/statement.ts";
 
 /** どの行をログに出すかの判定。並べ方と見た目は log-tab.ts が持つ */
 
@@ -107,13 +105,7 @@ export function entryMatchesSearch(
 
 /** 絞り込む前の時系列ログ。検索パレットの「記録に一致」もここから探す */
 export function allLogEntries(ctx: RenderContext): LogEntry[] {
-  return logEntries({
-    snapshots: ctx.data.snapshots,
-    transfers: ctx.ledger.transfers,
-    statements: ctx.data.statements,
-    placeAt: (valueDate) => statementAt(valueDate, ctx.now()),
-    tranMapping: ctx.data.tranMapping,
-  });
+  return ctx.reading.log;
 }
 
 /** ログページに出す行。月・口座・種類・区間・検索のすべてをANDで重ねる */
