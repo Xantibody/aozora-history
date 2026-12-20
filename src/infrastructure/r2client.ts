@@ -69,6 +69,19 @@ export interface RemoteLedger {
 
 const HTTP_NOT_FOUND = 404;
 const HTTP_PRECONDITION_FAILED = 412;
+const WEAK_PREFIX = "W/";
+
+/**
+ * R2専用。読んだ版のETagを、書き込みの条件に使える強い形にする。
+ * R2のS3 APIはJSONのGETを圧縮して返し、そのときETagに W/ を付けて弱める。
+ * 弱めても値は置かれているオブジェクトのMD5のままなので、W/ を外せば同じ版を指す
+ */
+// AIDEV-NOTE: R2のIf-Matchは強い比較で、弱いETagは一致せず書き込みが毎回412になる。
+// 圧縮を断る Accept-Encoding: identity はブラウザのfetchでは送れない(禁止ヘッダー)。
+// 他のS3互換サービスの W/ は本当に弱い版のことがあるので、同期先を広げるとき(#76)は流用しない
+function r2StrongEtag(etag: string | null): string | null {
+  return etag?.startsWith(WEAK_PREFIX) === true ? etag.slice(WEAK_PREFIX.length) : etag;
+}
 
 export type FetchLike = (
   url: string,
@@ -175,7 +188,7 @@ export class R2Client {
     try {
       // オブジェクトキーの指定ミスなどで別のデータが置かれていても、
       // マージ経由でローカルの記録を壊さないよう検証してから取り込む
-      return { data: parseLedgerJson(text), etag: res.headers.get("etag") };
+      return { data: parseLedgerJson(text), etag: r2StrongEtag(res.headers.get("etag")) };
     } catch (error) {
       throw r2LedgerError(this.url, error);
     }
