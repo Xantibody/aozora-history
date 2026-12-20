@@ -78,11 +78,8 @@ export function accountLinesOf(
  * 自動引落の引落先などが摘要で分かる。区間の明細を金額で1件に絞れたときだけ
  * 摘要を返し、絞れなければ返さない
  */
-export function counterpartyIn(
-  { lines }: IntervalLines,
-  change: BalanceChange,
-): string | undefined {
-  const matched = lines.filter(({ line }) => line.amount === change.externalDelta);
+export function counterpartyIn({ lines }: IntervalLines, amount: number): string | undefined {
+  const matched = lines.filter(({ line }) => line.amount === amount);
   return matched.length === 1 && matched[0].line.remark !== "" ? matched[0].line.remark : undefined;
 }
 

@@ -28,6 +28,8 @@ export type LogEntry =
       kind: "external";
       at: number;
       change: BalanceChange;
+      /** 行に出す額。代表口座の明細で一部だけ説明が付いた変動は、その残り */
+      amount: number;
       /** 口座別明細から分かった相手(引落先など)の摘要。分からなければ無い */
       counterparty?: string;
     }
@@ -109,10 +111,11 @@ export function logEntries(input: LogInput): LogEntry[] {
   const entries: LogEntry[] = [
     ...input.transfers.map((transfer) => transferEntry(input.statements, transfer)),
     ...input.externals.changes.map(
-      ({ change, counterparty }): LogEntry => ({
+      ({ change, amount, counterparty }): LogEntry => ({
         kind: "external",
         at: change.toTakenAt,
         change,
+        amount,
         counterparty,
       }),
     ),

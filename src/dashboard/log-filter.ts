@@ -21,20 +21,17 @@ function matchesTransfer(
   );
 }
 
-function matchesExternal(
-  state: UiState,
-  change: Extract<LogEntry, { kind: "external" }>["change"],
-): boolean {
+function matchesExternal(state: UiState, entry: Extract<LogEntry, { kind: "external" }>): boolean {
   if (state.logFilter === "transfer") {
     return false;
   }
-  if (state.logFilter === "in" && change.externalDelta < 0) {
+  if (state.logFilter === "in" && entry.amount < 0) {
     return false;
   }
-  if (state.logFilter === "out" && change.externalDelta > 0) {
+  if (state.logFilter === "out" && entry.amount > 0) {
     return false;
   }
-  return state.filterAccountId === null || change.accountId === state.filterAccountId;
+  return state.filterAccountId === null || entry.change.accountId === state.filterAccountId;
 }
 
 /**
@@ -75,7 +72,7 @@ function matchesLog(state: UiState, entry: LogEntry): boolean {
     return matchesStatement(state, entry);
   }
   if (entry.kind === "external") {
-    return matchesExternal(state, entry.change);
+    return matchesExternal(state, entry);
   }
   // 記録行は従属情報。何かで絞り込んでいる間はノイズになるため出さない
   return state.logFilter === "all" && state.filterAccountId === null;

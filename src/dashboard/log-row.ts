@@ -51,9 +51,7 @@ function transactionAmount(entry: TransactionEntry): HTMLElement {
   if (entry.kind === "transfer") {
     return el("span", `${AMOUNT} ${INK}`, formatYen(entry.transfer.amount));
   }
-  return signedAmount(
-    entry.kind === "statement" ? entry.statement.amount : entry.change.externalDelta,
-  );
+  return signedAmount(entry.kind === "statement" ? entry.statement.amount : entry.amount);
 }
 
 /**

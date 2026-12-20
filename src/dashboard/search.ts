@@ -92,7 +92,7 @@ export function searchAmountOf(entry: TransactionEntry): number {
   if (entry.kind === "transfer") {
     return entry.transfer.amount;
   }
-  return entry.kind === "statement" ? entry.statement.amount : entry.change.externalDelta;
+  return entry.kind === "statement" ? entry.statement.amount : entry.amount;
 }
 
 /** 一致部分の面。色でなく面の濃淡で示す(色で意味を持つのは口座色だけ) */
