@@ -6,6 +6,7 @@ import type { StatementBook } from "./statement-interval.ts";
 import type { StatementEntry } from "./statement.ts";
 import type { TranMapping } from "./tran-mapping.ts";
 import { foldExplained } from "./statement-change.ts";
+import { isTransferLine } from "./statement-transfer.ts";
 import { mappedAccount } from "./tran-mapping.ts";
 import { settlementIn } from "./statement-interval.ts";
 
@@ -80,7 +81,10 @@ function soleAccount(statements: StatementEntry[]): string | null {
  *
  * 同じ日・同じ金額が複数の口座にあれば摘要の一致で絞る。それでも決まらなければ、
  * 入出金の設定が指す口座がその中にあるときだけそれを採る。設定は今のものしか
- * 取れないため、口座別明細に裏付けの無い口座は採らない(推測で別の口座の動きにしない)
+ * 取れないため、口座別明細に裏付けの無い口座は採らない(推測で別の口座の動きにしない)。
+ *
+ * 口座間の振替の明細は対にしない。代表口座の明細は口座の外との出入りだけを載せるので、
+ * 同じ日・同じ額の振替は別の出来事
  */
 function accountFromStatements(
   statement: StatementEntry,
@@ -88,7 +92,10 @@ function accountFromStatements(
   mapped: string | null,
 ): string | null {
   const pairs = statements.filter(
-    (line) => line.valueDate === statement.valueDate && line.amount === statement.amount,
+    (line) =>
+      line.valueDate === statement.valueDate &&
+      line.amount === statement.amount &&
+      !isTransferLine(line),
   );
   const sameRemark = pairs.filter((line) => line.remark === statement.remark);
   const confirmed = pairs.some((line) => line.accountId === mapped) ? mapped : null;

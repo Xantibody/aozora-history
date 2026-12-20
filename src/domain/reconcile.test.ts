@@ -383,4 +383,23 @@ describe("振替の拾い直し", () => {
 
     expect(transfersIn(log)).toStrictEqual(["1→2:100"]);
   });
+
+  it("同じ日・同じ額の振替の口座別明細は、代表口座の明細の口座の手掛かりにしない", () => {
+    // 定額自動振替でお財布から積立へ100円移り、同じ日に支払い箱へ100円の振込が入った。
+    // 口座別明細を取り込めたのは積立だけで、載っているのは振替の入金
+    const snapshots = [
+      snapshot(december(12, 9, 0), { "1": 1000, "2": 1000, "3": 1000 }),
+      snapshot(december(16, 9, 0), { "1": 900, "2": 1100, "3": 1100 }),
+    ];
+    const statements = [
+      ...accountLines(SAVINGS.id, [["2026-12-14", 100, 1100, "振替 01: お財布"]]),
+      ...primaryLines([["2026-12-14", 100, 3100, "振込 サンプル"]]),
+    ];
+    const autoTransfers = [{ id: "9001", from: WALLET, to: SAVINGS, amount: 100 }];
+
+    const { log } = readLedger({ snapshots, transfers: [], statements, autoTransfers }, NOW);
+
+    expect(transfersIn(log)).toStrictEqual(["1→2:100"]);
+    expect(statementsIn(log)).toStrictEqual(["3:100"]);
+  });
 });
