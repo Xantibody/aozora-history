@@ -103,7 +103,7 @@ function chipRail(ctx: RenderContext, summaries: WorkspaceSummary[]): HTMLElemen
 }
 
 export function accountStrip(ctx: RenderContext): HTMLElement {
-  const summaries = workspaceSummaries(ctx.data.snapshots, ctx.reading.transfers, (ms) =>
+  const summaries = workspaceSummaries(ctx.data.snapshots, ctx.reading.changes, (ms) =>
     inPeriod(ctx.state, ms),
   );
   const strip = el(

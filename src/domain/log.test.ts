@@ -1,8 +1,9 @@
+import type { LogEntry, LogInput } from "./log.ts";
 import { describe, expect, it } from "vitest";
 import type { BalanceSnapshot } from "./ledger.ts";
-import type { LogEntry } from "./log.ts";
 import type { StatementEntry } from "./statement.ts";
 import type { TranMapping } from "./tran-mapping.ts";
+import { detectBalanceChanges } from "./ledger.ts";
 import { logEntries } from "./log.ts";
 
 /** "yyyy-MM-dd" をローカル0時に。ダッシュボードが渡しているものと同じ役 */
@@ -77,12 +78,17 @@ const noMapping: TranMapping = {
   interest: null,
 };
 
+/** 残高変動はダッシュボードと同じく、振替を差し引いて数えたものを渡す(ledger-reading.ts) */
+function logOf(input: Omit<LogInput, "changes">): LogEntry[] {
+  return logEntries({ ...input, changes: detectBalanceChanges(input.snapshots, input.transfers) });
+}
+
 function scoped(statement: StatementEntry, accountId: string): StatementEntry {
   return { ...statement, accountId };
 }
 
 function entries(statements: StatementEntry[]): LogEntry[] {
-  return logEntries({ snapshots, transfers: [], statements, placeAt: dayStart });
+  return logOf({ snapshots, transfers: [], statements, placeAt: dayStart });
 }
 
 function kinds(log: LogEntry[]): string[] {
@@ -144,7 +150,7 @@ describe("logEntries", () => {
       { ...atmWithdrawal, valueDate: "2026-07-16", amount: -20_000, balance: 100_000 },
     ];
 
-    const log = logEntries({ snapshots: wide, transfers: [], statements, placeAt: dayStart });
+    const log = logOf({ snapshots: wide, transfers: [], statements, placeAt: dayStart });
 
     // 合算の1行ではなく、いつ何にいくら使ったかが分かる2行が残る
     expect(kinds(log)).toStrictEqual(["statement", "statement"]);
@@ -157,7 +163,7 @@ describe("logEntries", () => {
       { ...atmWithdrawal, entryNumber: "0002", balance: 80_000 },
     ];
 
-    const log = logEntries({
+    const log = logOf({
       snapshots: twoAccounts,
       transfers: [],
       statements,
@@ -172,7 +178,7 @@ describe("logEntries", () => {
     // ATM出金はお財布、口座振替は積立から出る設定。どちらの残高変動も20,000円減
     const directDebit = { ...atmWithdrawal, entryNumber: "0002", remark: "ﾗｸﾃﾝｶ-ﾄﾞｻ-ﾋﾞｽ" };
 
-    const log = logEntries({
+    const log = logOf({
       snapshots: twoAccounts,
       transfers: [],
       statements: [atmWithdrawal, directDebit],
@@ -202,7 +208,7 @@ describe("logEntries", () => {
       scoped({ ...atmWithdrawal, amount: 5000, balance: 55_000, remark: "ﾌﾘｶｴ" }, "133332"),
     ];
 
-    const log = logEntries({ snapshots: [], transfers: [transfer], statements, placeAt: dayStart });
+    const log = logOf({ snapshots: [], transfers: [transfer], statements, placeAt: dayStart });
 
     expect(log.find((entry) => entry.kind === "transfer")).toMatchObject({
       balances: {
@@ -222,7 +228,7 @@ describe("logEntries", () => {
       amount: 5000,
     };
 
-    const log = logEntries({
+    const log = logOf({
       snapshots: [],
       transfers: [transfer],
       statements: [atmWithdrawal],
@@ -235,7 +241,7 @@ describe("logEntries", () => {
   it("明細を日の終わりに置いても、その日の残高変動と突き合わせる", () => {
     // 並びを整えるために置く時刻は動かせる。突き合わせは起算日で見るため、
     // 21時のスナップショットより後ろ(23:59)に置いても二重には並ばない
-    const log = logEntries({
+    const log = logOf({
       snapshots,
       transfers: [],
       statements: [atmWithdrawal],
@@ -262,7 +268,7 @@ describe("logEntries", () => {
       statements: StatementEntry[],
       tranMapping: TranMapping | null = null,
     ): StatementLine["account"][] {
-      const log = logEntries({
+      const log = logOf({
         snapshots: single,
         transfers: [],
         statements,
@@ -283,7 +289,7 @@ describe("logEntries", () => {
     it("対になった口座別明細の残高から、その口座の取引前と取引後の残高を読む", () => {
       // 代表口座の明細の残高は全口座の合計なので、口座ごとの残高は口座別明細にしか無い
       const pair = scoped({ ...atmWithdrawal, entryNumber: "3", balance: 30_000 }, "133332");
-      const log = logEntries({
+      const log = logOf({
         snapshots: single,
         transfers: [],
         statements: [atmWithdrawal, pair],
@@ -383,7 +389,7 @@ describe("logEntries", () => {
         scoped({ ...second, entryNumber: "2" }, account.id),
       ];
 
-      const log = logEntries({ snapshots: split, transfers: [], statements, placeAt: endOfDay });
+      const log = logOf({ snapshots: split, transfers: [], statements, placeAt: endOfDay });
 
       expect(kinds(log)).toStrictEqual(["statement", "statement"]);
     });
@@ -416,7 +422,7 @@ describe("logEntries", () => {
         ),
       ];
 
-      const log = logEntries({ snapshots: split, transfers: [], statements, placeAt: endOfDay });
+      const log = logOf({ snapshots: split, transfers: [], statements, placeAt: endOfDay });
 
       // 先の区間は区間の決まらない明細が混ざるので、入金と出金を足し合わせられない。
       // 後の区間は 7/16 の2件で付く
@@ -447,7 +453,7 @@ describe("logEntries", () => {
       ),
     ];
 
-    const log = logEntries({ snapshots: split, transfers: [], statements, placeAt: endOfDay });
+    const log = logOf({ snapshots: split, transfers: [], statements, placeAt: endOfDay });
 
     expect(kinds(log)).toStrictEqual(["statement", "statement"]);
   });
@@ -469,7 +475,7 @@ describe("logEntries", () => {
       { ...atmWithdrawal, entryNumber: "0002", balance: 60_000 },
     ];
 
-    const log = logEntries({ snapshots: split, transfers: [], statements, placeAt: endOfDay });
+    const log = logOf({ snapshots: split, transfers: [], statements, placeAt: endOfDay });
 
     expect(kinds(log)).toStrictEqual(["statement", "statement"]);
   });

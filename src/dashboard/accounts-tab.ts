@@ -118,7 +118,7 @@ function cardGrid(ctx: RenderContext, summaries: WorkspaceSummary[]): HTMLElemen
 
 export function workspaceGrid(ctx: RenderContext): HTMLElement {
   const node = el("section", "accounts");
-  const summaries = workspaceSummaries(ctx.data.snapshots, ctx.reading.transfers, (ms) =>
+  const summaries = workspaceSummaries(ctx.data.snapshots, ctx.reading.changes, (ms) =>
     inPeriod(ctx.state, ms),
   );
   node.append(

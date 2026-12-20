@@ -1,6 +1,8 @@
-import type { ReconcileInput, Reconciled } from "./reconcile.ts";
+import type { BalanceChange, TransferRecord } from "./ledger.ts";
 import type { LogEntry } from "./log.ts";
+import type { ReconcileInput } from "./reconcile.ts";
 import type { TranMapping } from "./tran-mapping.ts";
+import { detectBalanceChanges } from "./ledger.ts";
 import { logEntries } from "./log.ts";
 import { reconcile } from "./reconcile.ts";
 import { statementAt } from "./statement.ts";
@@ -18,20 +20,31 @@ export interface LedgerRecords extends ReconcileInput {
   tranMapping?: TranMapping | null;
 }
 
-export interface LedgerReading extends Reconciled {
+export interface LedgerReading {
+  /** 記録済みの振替と、拾い直した振替を合わせたもの。集計はこれを使う */
+  transfers: TransferRecord[];
+  /** 口座別明細や残高の差額から拾い直した分だけ。記録ではないため削除できず、表示で区別する */
+  detected: TransferRecord[];
+  /**
+   * 区間ごと・口座ごとの残高変動。振替をすべて差し引いてあり、externalDelta が
+   * 残るものは振替で説明できない増減(給与などの外部入金・自動引落などの外部出金)
+   */
+  changes: BalanceChange[];
   /** ログの行。新しい順 */
   log: LogEntry[];
 }
 
 /** now は当日の明細を置く時刻。置き方の理由は statementAt にある */
 export function readLedger(records: LedgerRecords, now: number): LedgerReading {
-  const reconciled = reconcile(records);
+  const { transfers, detected } = reconcile(records);
+  const changes = detectBalanceChanges(records.snapshots, transfers);
   const log = logEntries({
     snapshots: records.snapshots,
-    transfers: reconciled.transfers,
+    transfers,
+    changes,
     statements: records.statements ?? [],
     placeAt: (valueDate) => statementAt(valueDate, now),
     tranMapping: records.tranMapping,
   });
-  return { ...reconciled, log };
+  return { transfers, detected, changes, log };
 }

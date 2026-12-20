@@ -91,7 +91,7 @@ function summaryLines(reading: Reading, month: string): string[] {
   const inMonth = (ms: number): boolean => monthOf(ms) === month;
   const summaries = workspaceSummaries(
     reading.data.ledger.snapshots,
-    reading.ledger.transfers,
+    reading.ledger.changes,
     inMonth,
   );
   const totals = workspaceTotals(summaries);
@@ -185,7 +185,7 @@ function monthGaps(reading: Reading): string[] {
   return months.flatMap((month) => {
     const inMonth = (ms: number): boolean => monthOf(ms) === month;
     const { delta } = workspaceTotals(
-      workspaceSummaries(reading.data.ledger.snapshots, reading.ledger.transfers, inMonth),
+      workspaceSummaries(reading.data.ledger.snapshots, reading.ledger.changes, inMonth),
     );
     const logged = reading.ledger.log
       .filter((entry) => inMonth(entry.at))
