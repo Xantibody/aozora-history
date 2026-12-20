@@ -27,6 +27,8 @@ export interface PlacedStatement {
   account?: StatementScope;
   /** 説明した残高変動。口座が先に分かっていても、残高変動との対応は別に持つ */
   explains?: BalanceChange;
+  /** 一部だけを説明した残高変動。その変動は残りの額で外部入出金の行に出る */
+  partOf?: BalanceChange;
   /** 入出金の設定のとおりなら受けたはずの口座。決め手にだけ使う */
   mapped: string | null;
   /**
@@ -189,10 +191,11 @@ function subtractParts(folding: Folding): Map<BalanceChange, Rest> {
   const rest = new Map<BalanceChange, Rest>();
   for (const [change, lines] of partsOf(folding)) {
     const left = lines.reduce((sum, line) => sum - line.statement.amount, change.externalDelta);
+    const link = left === 0 ? "explains" : "partOf";
+    for (const line of lines) {
+      line[link] = change;
+    }
     if (left === 0) {
-      for (const line of lines) {
-        line.explains = change;
-      }
       folding.folded.add(change);
     } else {
       rest.set(change, { amount: left, taken: lines.map((line) => line.statement) });

@@ -44,6 +44,8 @@ export type LogEntry =
        * 残高変動の行へ付けたメモは、この変動のキーに残っている
        */
       explains?: BalanceChange;
+      /** 一部だけを説明した残高変動。その変動は残りの額で外部入出金の行に出る */
+      partOf?: BalanceChange;
     }
   | { kind: "snapshot"; at: number; snapshot: BalanceSnapshot; total: number };
 
@@ -92,10 +94,10 @@ function balanceFrom(
 }
 
 function statementEntry(statements: StatementEntry[], placed: PlacedStatement): LogEntry {
-  const { statement, at, account, explains } = placed;
+  const { statement, at, account, explains, partOf } = placed;
   const balance =
     account === undefined ? undefined : balanceFrom(statements, account.accountId, statement);
-  return { kind: "statement", at, statement, account, balance, explains };
+  return { kind: "statement", at, statement, account, balance, explains, partOf };
 }
 
 function transferEntry(statements: StatementEntry[], transfer: TransferRecord): LogEntry {
