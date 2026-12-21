@@ -26,6 +26,7 @@ Tailwind CLI and copies the static files. It produces:
 - `dist/manifest.json` — copied from `manifest.firefox.json`
 - `dist/dashboard.html` — copied from `src/dashboard/dashboard.html`
 - `dist/icon.svg` — copied from `src/icon.svg`
+- `dist/icon-light.svg` — copied from `src/icon-light.svg` (toolbar icon for dark themes)
 
 There are no runtime dependencies; everything in the bundles comes from
 the TypeScript sources in `src/`.

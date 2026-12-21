@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- icon.svg の明るい色版。文字の明るいテーマ(暗いツールバー)で使う(manifest の theme_icons の light) -->
+  <mask id="m8">
+    <rect width="128" height="128" fill="#fff"/>
+    <path d="M24 70C26 58 33 54 45 54H83C95 54 102 58 104 70" fill="none" stroke="#000" stroke-width="6" stroke-linecap="round"/>
+  </mask>
+  <path d="M20 60C20 46 30 38 44 38H84C98 38 108 46 108 60C118 70 122 86 116 100C109 114 90 120 64 120C38 120 19 114 12 100C6 86 10 70 20 60Z" fill="#8cc8ff" mask="url(#m8)"/>
+  <circle cx="54.5" cy="23" r="9.5" fill="#8cc8ff"/>
+  <circle cx="73.5" cy="23" r="9.5" fill="#8cc8ff"/>
+  <rect x="51.5" y="28" width="6" height="12" fill="#8cc8ff"/>
+  <rect x="70.5" y="28" width="6" height="12" fill="#8cc8ff"/>
+</svg>

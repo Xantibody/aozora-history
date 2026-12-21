@@ -1,36 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <!-- 青空を漂う雲が¥コインを振替している、なんだかよくわからないが憎めないやつ -->
-  <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#38bdf8"/>
-      <stop offset="1" stop-color="#0369a1"/>
-    </linearGradient>
-  </defs>
-  <rect width="128" height="128" rx="28" fill="url(#sky)"/>
-
-  <!-- ¥コイン(フォント非依存になるよう¥はパスで描く) -->
-  <circle cx="90" cy="44" r="21" fill="#fbbf24" stroke="#b45309" stroke-width="4"/>
-  <g stroke="#92400e" stroke-width="4.5" stroke-linecap="round" fill="none">
-    <path d="M82 34 l8 10 8 -10"/>
-    <path d="M90 44 v14"/>
-    <path d="M83 49 h14"/>
-    <path d="M83 56 h14"/>
-  </g>
-
-  <!-- 振替の矢印 -->
-  <g stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M24 36 h24"/>
-    <path d="M42 28 l8 8 -8 8"/>
-  </g>
-
-  <!-- 雲(とぼけた顔つき) -->
-  <g>
-    <circle cx="30" cy="84" r="15" fill="#fff"/>
-    <circle cx="52" cy="72" r="19" fill="#fff"/>
-    <circle cx="74" cy="84" r="15" fill="#fff"/>
-    <rect x="26" y="80" width="52" height="19" rx="9" fill="#fff"/>
-    <circle cx="45" cy="84" r="2.8" fill="#334155"/>
-    <circle cx="61" cy="84" r="2.8" fill="#334155"/>
-    <path d="M47 92 q6 4.5 12 0" stroke="#334155" stroke-width="2.6" fill="none" stroke-linecap="round"/>
-  </g>
+  <!-- がま口の形だけを1色で描く。地を使わないので16pxでも大きく見える。暗いツールバーでは icon-light.svg に替わる(manifest の theme_icons) -->
+  <mask id="m8">
+    <rect width="128" height="128" fill="#fff"/>
+    <path d="M24 70C26 58 33 54 45 54H83C95 54 102 58 104 70" fill="none" stroke="#000" stroke-width="6" stroke-linecap="round"/>
+  </mask>
+  <path d="M20 60C20 46 30 38 44 38H84C98 38 108 46 108 60C118 70 122 86 116 100C109 114 90 120 64 120C38 120 19 114 12 100C6 86 10 70 20 60Z" fill="#1665c1" mask="url(#m8)"/>
+  <circle cx="54.5" cy="23" r="9.5" fill="#1665c1"/>
+  <circle cx="73.5" cy="23" r="9.5" fill="#1665c1"/>
+  <rect x="51.5" y="28" width="6" height="12" fill="#1665c1"/>
+  <rect x="70.5" y="28" width="6" height="12" fill="#1665c1"/>
 </svg>
