@@ -204,7 +204,7 @@ C-4 を軸にする。書体・数字・字詰め・余白の決まりを足し�
 | `icons/gamaguchi/g7-hand.svg`    | 手描き     | 紙の地に水彩の塗りと、ゆらいだ線                      |
 | `icons/gamaguchi/g8-minimal.svg` | ミニマル   | 地なし・1色。暗いツールバー用は `g8-minimal-dark.svg` |
 
-`action.default_icon` にはサイズごとに別のファイルを渡せるので、16px だけドット絵かミニマル、32px 以上は別の画風、と組み合わせてもよい。
-ミニマルの明暗は `action.theme_icons` で切り替える。
-
-決めたものを `src/icon.svg` に上書きすれば差し替わる(`manifest.firefox.json` はこのファイルを参照する)。
+ミニマルに決め、`src/icon.svg` を差し替えた。
+暗いツールバーでは、明るい青の `src/icon-light.svg` に `action.theme_icons` で替わる(Firefox 109 から。いまの下限と同じ)。
+`theme_icons` の `dark` / `light` はツールバーの色ではなく、テーマの文字(とアイコン)の色を指す。明るいツールバーには `dark` の青、暗いツールバーには `light` の明るい青が出る。
+アドオン一覧(`icons`)は `theme_icons` を持たないため、どのテーマでも青のまま出る。
