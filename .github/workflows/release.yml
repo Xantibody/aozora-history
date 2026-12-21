@@ -49,7 +49,7 @@ jobs:
           pnpm run package:source
 
       - name: Publish to AMO
-        uses: browser-actions/release-firefox-addon@v0.2.1
+        uses: browser-actions/release-firefox-addon@v0.2.2
         with:
           addon-id: aozora-history@example.com
           addon-path: aozora-history-v${{ env.VERSION }}.xpi
