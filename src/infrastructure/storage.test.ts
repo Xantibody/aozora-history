@@ -89,6 +89,7 @@ describe("HistoryStoreの一括読込・置換", () => {
       statements: [],
       comments: { "transfer:2": { text: "メモ", updatedAt: 9 } },
       deletions: {},
+      reservations: [],
     });
   });
 
@@ -104,6 +105,7 @@ describe("HistoryStoreの一括読込・置換", () => {
       statements: [],
       comments,
       deletions,
+      reservations: [],
     });
 
     await expect(store.loadLedger()).resolves.toStrictEqual({
@@ -112,6 +114,7 @@ describe("HistoryStoreの一括読込・置換", () => {
       statements: [],
       comments,
       deletions,
+      reservations: [],
     });
   });
 });

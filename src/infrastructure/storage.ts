@@ -1,15 +1,18 @@
+import type {
+  AutoTransferSetting,
+  RegularTransferSetting,
+  TranMapping,
+} from "../domain/bank-settings.ts";
 import type { BalanceSnapshot, TransferRecord } from "../domain/ledger.ts";
+import { RESERVATIONS_KEY, ReservationStore } from "./reservation-store.ts";
 import { appendSnapshot, transferKey } from "../domain/ledger.ts";
 import { migrateComment, transferCommentKey } from "../domain/comments.ts";
-import type { AutoTransferSetting } from "../domain/auto-transfer.ts";
 import type { CollectReport } from "../domain/diagnostics.ts";
 import type { Comments } from "../domain/comments.ts";
 import type { LedgerData } from "../domain/merge.ts";
-import type { RegularTransferSetting } from "../domain/regular-transfer.ts";
 import type { StatementEntry } from "../domain/statement.ts";
 import type { SyncConfig } from "./r2client.ts";
 import { SyncStatusStore } from "./sync-status.ts";
-import type { TranMapping } from "../domain/tran-mapping.ts";
 import { mergeStatements } from "../domain/statement.ts";
 
 export type { Comments } from "../domain/comments.ts";
@@ -51,6 +54,7 @@ export const LEDGER_KEYS = [
   STATEMENTS_KEY,
   COMMENTS_KEY,
   DELETIONS_KEY,
+  RESERVATIONS_KEY,
 ] as const;
 
 export function addTransfer(
@@ -68,10 +72,14 @@ export class HistoryStore {
   /** R2との同期の記録。台帳と同じ場所に置くが、台帳には含めない */
   public readonly syncStatus: SyncStatusStore;
 
+  /** 移動の予約 */
+  public readonly reservations: ReservationStore;
+
   public constructor(storage: StorageArea, now: () => number = Date.now) {
     this.storage = storage;
     this.now = now;
     this.syncStatus = new SyncStatusStore(storage, now);
+    this.reservations = new ReservationStore(storage, now);
   }
 
   public async loadSnapshots(): Promise<BalanceSnapshot[]> {
@@ -239,14 +247,17 @@ export class HistoryStore {
   }
 
   public async loadLedger(): Promise<LedgerData> {
-    const [snapshots, transfers, statements, comments, deletions] = await Promise.all([
-      this.loadSnapshots(),
-      this.loadTransfers(),
-      this.loadStatements(),
-      this.loadComments(),
-      this.loadDeletions(),
-    ]);
-    return { snapshots, transfers, statements, comments, deletions };
+    const [snapshots, transfers, statements, comments, deletions, reservations] = await Promise.all(
+      [
+        this.loadSnapshots(),
+        this.loadTransfers(),
+        this.loadStatements(),
+        this.loadComments(),
+        this.loadDeletions(),
+        this.reservations.load(),
+      ],
+    );
+    return { snapshots, transfers, statements, comments, deletions, reservations };
   }
 
   public async replaceLedger(data: LedgerData): Promise<void> {
@@ -256,6 +267,7 @@ export class HistoryStore {
       [STATEMENTS_KEY]: data.statements,
       [COMMENTS_KEY]: data.comments,
       [DELETIONS_KEY]: data.deletions,
+      [RESERVATIONS_KEY]: data.reservations,
     });
   }
 

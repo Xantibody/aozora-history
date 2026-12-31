@@ -162,6 +162,7 @@ export function data(overrides: Partial<DashboardData> = {}): DashboardData {
     tranMapping: null,
     comments: {},
     deletions: {},
+    reservations: [],
     syncConfig: null,
     lastSyncedAt: null,
     syncFailure: null,

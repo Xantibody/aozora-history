@@ -15,14 +15,10 @@ import { transferKey } from "../domain/ledger.ts";
 
 export async function loadDashboardData(store: HistoryStore): Promise<DashboardData> {
   const [
-    snapshots,
-    transfers,
-    statements,
+    ledger,
     autoTransfers,
     regularTransfers,
     tranMapping,
-    comments,
-    deletions,
     syncConfig,
     lastSyncedAt,
     syncFailure,
@@ -30,14 +26,10 @@ export async function loadDashboardData(store: HistoryStore): Promise<DashboardD
     theme,
     lastCollect,
   ] = await Promise.all([
-    store.loadSnapshots(),
-    store.loadTransfers(),
-    store.loadStatements(),
+    store.loadLedger(),
     store.loadAutoTransfers(),
     store.loadRegularTransfers(),
     store.loadTranMapping(),
-    store.loadComments(),
-    store.loadDeletions(),
     store.loadSyncConfig(),
     store.syncStatus.loadLastSyncedAt(),
     store.syncStatus.loadSyncFailure(),
@@ -46,14 +38,10 @@ export async function loadDashboardData(store: HistoryStore): Promise<DashboardD
     store.loadLastCollect(),
   ]);
   return {
-    snapshots,
-    transfers,
-    statements,
+    ...ledger,
     autoTransfers,
     regularTransfers,
     tranMapping,
-    comments,
-    deletions,
     syncConfig,
     lastSyncedAt,
     syncFailure,
@@ -71,6 +59,7 @@ function currentLedger(data: DashboardData): LedgerData {
     statements: data.statements,
     comments: data.comments,
     deletions: data.deletions,
+    reservations: data.reservations,
   };
 }
 
@@ -80,6 +69,7 @@ export function applyLedger(data: DashboardData, ledger: LedgerData): void {
   data.statements = ledger.statements;
   data.comments = ledger.comments;
   data.deletions = ledger.deletions;
+  data.reservations = ledger.reservations;
 }
 
 export interface StoredState {

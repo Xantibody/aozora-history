@@ -5,6 +5,7 @@ import { pushToR2, syncWithR2 } from "./r2sync.ts";
 import type { LedgerData } from "../domain/merge.ts";
 import { R2Client } from "./r2client.ts";
 import type { StorageArea } from "./storage.ts";
+import { createReservation } from "../domain/reservation.ts";
 
 const config: SyncConfig = {
   accountId: "abc123",
@@ -20,6 +21,7 @@ const emptyLedger: LedgerData = {
   statements: [],
   comments: {},
   deletions: {},
+  reservations: [],
 };
 
 const remoteLedger: LedgerData = {
@@ -30,6 +32,7 @@ const remoteLedger: LedgerData = {
   statements: [],
   comments: { "transfer:1": { text: "リモート", updatedAt: 0 } },
   deletions: {},
+  reservations: [],
 };
 
 interface Request {
@@ -200,6 +203,7 @@ describe("syncWithR2", () => {
       statements: [],
       comments: remoteLedger.comments,
       deletions: {},
+      reservations: [],
     });
     // ローカルへ反映
     await expect(store.loadLedger()).resolves.toStrictEqual(merged);
@@ -532,6 +536,26 @@ describe("pushToR2", () => {
 
     expect(requests.map((request) => request.method)).toStrictEqual(["PUT", "GET", "PUT"]);
     expect(merged.transfers).toStrictEqual([localTransfer, otherTransfer]);
+  });
+
+  it("予約を知らない版の拡張が覚えた版は使わず、R2にしかない予約を消さない", async () => {
+    const storage = fakeStorage();
+    const store = new HistoryStore(storage);
+    const { target } = client(fakeFetch([]).fetchFn);
+    await storage.set({ syncedVersion: { target, etag: '"v1"', digest: "古い内容" } });
+    const reservation = createReservation({ ...localTransfer, memo: "" }, { id: "a", at: 1 });
+    const { fetchFn, requests } = fakeFetch([
+      {
+        status: 200,
+        body: JSON.stringify({ ...emptyLedger, reservations: [reservation] }),
+        etag: '"v1"',
+      },
+    ]);
+
+    await pushToR2(store, client(fetchFn));
+
+    expect(requests.map((request) => request.method)).toStrictEqual(["GET"]);
+    await expect(store.reservations.load()).resolves.toStrictEqual([reservation]);
   });
 
   it("同期先の設定が変わったら、覚えた版を使わない", async () => {

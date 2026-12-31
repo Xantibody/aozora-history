@@ -550,6 +550,7 @@ export function dummyData(scenario: Scenario, now: number): DummyData {
       statements,
       comments: world.comments,
       deletions: {},
+      reservations: [],
     },
     autoTransfers: empty ? [] : [AUTO_TRANSFER],
     regularTransfers: empty ? [] : [REGULAR_TRANSFER],
