@@ -4,6 +4,7 @@ import type { CommentEntry, Comments } from "./comments.ts";
 import type { Reservation, ReservationState } from "./reservation.ts";
 import type { LedgerData } from "./merge.ts";
 import type { StatementEntry } from "./statement.ts";
+import { moveProblem } from "./reservation-rules.ts";
 
 class FormatError extends Error {
   public constructor(section: string) {
@@ -102,7 +103,7 @@ function parseReservation(value: unknown): Reservation {
   ) {
     throw new FormatError("予約");
   }
-  return {
+  const reservation = {
     id: value.id,
     from: parseAccountRef(value.from, "予約"),
     to: parseAccountRef(value.to, "予約"),
@@ -112,6 +113,11 @@ function parseReservation(value: unknown): Reservation {
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
   };
+  // 形は合っていても、決まりを外れた予約は銀行の画面へ入力させない
+  if (moveProblem(reservation) !== null) {
+    throw new FormatError("予約");
+  }
+  return reservation;
 }
 
 function parseCommentEntry(value: unknown): CommentEntry {

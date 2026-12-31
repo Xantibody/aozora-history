@@ -17,6 +17,7 @@ import type { RenderContext } from "./context.ts";
 import type { ReservationGroup } from "../domain/reservation.ts";
 import { icon } from "./icons.ts";
 import { pendingGroups } from "../domain/reservation.ts";
+import { reservationIssues } from "./reservation-issues.ts";
 
 type Reservation = ReservationGroup["reservations"][number];
 type AccountRef = Reservation["from"];
@@ -151,6 +152,7 @@ function pendingSection(ctx: RenderContext): HTMLElement {
   const node = section("reservation-pending", "未実行");
   const groups = pendingGroups(ctx.data.reservations);
   node.append(
+    ...reservationIssues(ctx),
     ...(groups.length === 0
       ? [el("p", `empty ${MUTED}`, "予約はありません")]
       : groups.map((group) => groupBlock(ctx, group))),

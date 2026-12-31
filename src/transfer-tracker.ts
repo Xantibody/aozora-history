@@ -1,8 +1,9 @@
 import { commentSuggestions, transferCommentKey } from "./domain/comments.ts";
 import type { HistoryStore } from "./infrastructure/storage.ts";
-import type { SettledReservations } from "./reservation-panel.ts";
+import type { ReservationPanel } from "./reservation-panel.ts";
 import type { TransferInput } from "./domain/parser.ts";
 import type { TransferRecord } from "./domain/ledger.ts";
+import { combinedMemo } from "./domain/reservation.ts";
 import { parseTransferForm } from "./domain/parser.ts";
 import { showCommentPrompt } from "./comment-prompt.ts";
 
@@ -46,25 +47,18 @@ function hasVisibleMessage(doc: Document, message: string): boolean {
   return false;
 }
 
-/** 成立した振替で片づいた予約を済みにする。予約の振替でなければnull */
-type Settle = (transfer: TransferInput) => Promise<SettledReservations | null>;
-
-/** 予約を済みにし、予約に書いてあったメモをこの振替のコメントとして残す */
-async function settleReservations(
-  { store, settle }: TrackerState,
-  record: TransferRecord,
-): Promise<SettledReservations> {
-  const settled = (await settle(record)) ?? { ids: [], memo: "" };
-  if (settled.memo !== "") {
-    await store.setComment(transferCommentKey(record), settled.memo);
-  }
-  return settled;
-}
+/** 成立した振替を予約に反映する窓口 */
+type Reservations = Pick<ReservationPanel, "settle" | "mark">;
 
 async function recordTransferAndPrompt(state: TrackerState, record: TransferRecord): Promise<void> {
-  const { doc, store } = state;
+  const { doc, store, reservations } = state;
   await store.recordTransfer(record);
-  const settled = await settleReservations(state, record);
+  const { settled, candidates } = await reservations.settle(record);
+  const comment = combinedMemo(settled);
+  if (comment !== "") {
+    // 予約に書いてあったメモは、書き直さなくてもこの振替のコメントとして残す
+    await store.setComment(transferCommentKey(record), comment);
+  }
   // パネルはダッシュボードと同じ明暗で出す。設定は端末ごとの見え方なのでstorageから読む
   const [comments, transfers, theme] = await Promise.all([
     store.loadComments(),
@@ -77,8 +71,8 @@ async function recordTransferAndPrompt(state: TrackerState, record: TransferReco
     // 同じ用途であることが多く、口座を選んだ時点で書きたい言葉は絞れている
     suggestions: commentSuggestions(comments, { amount: record.amount, transfers }),
     record,
-    comment: settled.memo,
-    settledIds: settled.ids,
+    comment,
+    reservations: { settled, candidates, mark: reservations.mark },
     theme,
   });
 }
@@ -97,7 +91,7 @@ interface TrackerState {
   doc: Document;
   store: HistoryStore;
   now: () => number;
-  settle: Settle;
+  reservations: Reservations;
   pendingTransfer: TransferInput | null;
   completionVisible: boolean;
   verifyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -184,7 +178,7 @@ function handleClick(state: TrackerState, target: Element): void {
 export function createTransferTracker(
   doc: Document,
   store: HistoryStore,
-  { now, settle }: { now: () => number; settle: Settle },
+  { now, reservations }: { now: () => number; reservations: Reservations },
 ): TransferTracker {
   // 確認画面の「戻る」やエラーで振替が成立しないことがあるため、確認クリックでは
   // フォーム内容を保留するだけにし、完了ダイアログの出現を待って記録する
@@ -192,7 +186,7 @@ export function createTransferTracker(
     doc,
     store,
     now,
-    settle,
+    reservations,
     pendingTransfer: null,
     completionVisible: hasVisibleMessage(doc, COMPLETION_MESSAGE),
     verifyTimer: undefined,

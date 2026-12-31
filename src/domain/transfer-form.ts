@@ -1,4 +1,5 @@
 import type { TransferInput } from "./parser.ts";
+import { moveProblem } from "./reservation-rules.ts";
 
 /** 銀行サイトの振替フォーム。出金口座・入金口座・金額の3つで成る */
 export interface TransferForm {
@@ -32,10 +33,14 @@ function enter(control: HTMLSelectElement | HTMLInputElement, value: string): vo
 
 /**
  * 振替フォームへ入力する。「確認」「実行」は押さない。
- * どちらかの口座を選べなければ、途中まで入れずに何もしない。入力したかどうかを返す
+ * 決まりを外れた移動や、どちらかの口座を選べない移動は、途中まで入れずに何もしない。
+ * 入力したかどうかを返す
  */
 export function fillTransferForm(doc: Document, move: TransferInput): boolean {
   const form = findTransferForm(doc);
+  if (moveProblem(move) !== null) {
+    return false;
+  }
   if (form === null || !hasOption(form.from, move.from.id) || !hasOption(form.to, move.to.id)) {
     return false;
   }

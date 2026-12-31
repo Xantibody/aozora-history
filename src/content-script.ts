@@ -96,7 +96,7 @@ function createTransferWatch(
   now: () => number,
 ): Pick<TransferTracker, "handleClick" | "cancel"> & { handleMutation: () => void } {
   const reservations = createReservationPanel(doc, store);
-  const tracker = createTransferTracker(doc, store, { now, settle: reservations.settle });
+  const tracker = createTransferTracker(doc, store, { now, reservations });
   return {
     handleClick: tracker.handleClick,
     handleMutation: (): void => {

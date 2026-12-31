@@ -3,6 +3,7 @@ import type { RenderContext } from "./context.ts";
 import { SUGGESTIONS_ID } from "./comment-input.ts";
 import { formatYen } from "./format.ts";
 import { parseYen } from "../domain/parser.ts";
+import { readMove } from "../domain/reservation-rules.ts";
 
 /** 予約を書く欄。書きかけは再描画をまたいで残す */
 
@@ -74,26 +75,17 @@ function memoInput(ctx: RenderContext): HTMLInputElement {
   return input;
 }
 
-/** 日本語入力のまま打った全角の数字も受ける。1円以上の額として読めなければnull */
-function readAmount(text: string): number | null {
-  const yen = parseYen(text.normalize("NFKC"));
-  return yen !== null && yen > 0 && Number.isSafeInteger(yen) ? yen : null;
-}
-
-/** 書きかけから予約を組み立てる。足りなければ、何を直せばよいかを返す */
+/** 書きかけから予約を組み立てる。決まりを守っていなければ、何を直せばよいかを返す */
 function readDraft(ctx: RenderContext): ReservationInput | string {
   const { fromId, toId, amount, memo } = ctx.state.reservationDraft;
   const accounts = new Map(reservableAccounts(ctx).map((account) => [account.id, account]));
-  const from = accounts.get(fromId);
-  const to = accounts.get(toId);
-  if (from === undefined || to === undefined) {
-    return "出金口座と入金口座を選んでください";
-  }
-  if (from.id === to.id) {
-    return "出金口座と入金口座には別の口座を選んでください";
-  }
-  const yen = readAmount(amount);
-  return yen === null ? "金額は1円以上の数字で入力してください" : { from, to, amount: yen, memo };
+  const move = readMove({
+    from: accounts.get(fromId),
+    to: accounts.get(toId),
+    // 日本語入力のまま打った全角の数字も受ける
+    amount: parseYen(amount.normalize("NFKC")),
+  });
+  return typeof move === "string" ? move : { ...move, memo };
 }
 
 async function submit(ctx: RenderContext): Promise<void> {

@@ -95,11 +95,15 @@ describe("parseLedgerJson", () => {
     expect(() => parseLedgerJson(JSON.stringify({ statements: {} }))).toThrow("入出金明細");
   });
 
-  it("形式の違う予約はエラーにする", () => {
+  it("形式の違う予約や、決まりを外れた予約はエラーにする", () => {
     const [reservation] = validLedger.reservations;
     const broken = [
       { ...reservation, state: "知らない状態" },
       { ...reservation, from: null },
+      // 形は合っていても、決まりを外れたもの
+      { ...reservation, to: reservation.from },
+      { ...reservation, amount: -3000 },
+      { ...reservation, amount: 0.5 },
     ];
 
     for (const value of broken) {

@@ -1,7 +1,12 @@
 import { RESERVATION_PANEL_ID, buildReservationPanel } from "./reservation-view.ts";
-import type { Reservation, ReservationGroup } from "./domain/reservation.ts";
-import { combinedMemo, matchReservations, pendingGroups, sameMove } from "./domain/reservation.ts";
+import type {
+  Reservation,
+  ReservationGroup,
+  ReservationState,
+  Settlement,
+} from "./domain/reservation.ts";
 import { fillTransferForm, findTransferForm } from "./domain/transfer-form.ts";
+import { findSettlement, pendingGroups, sameMove } from "./domain/reservation.ts";
 import { COMMENT_PANEL_ID } from "./comment-prompt.ts";
 import type { HistoryStore } from "./infrastructure/storage.ts";
 import type { TransferInput } from "./domain/parser.ts";
@@ -135,41 +140,39 @@ function handleMutation(state: PanelState): void {
   }
 }
 
-/** 成立した振替が片づけた予約。入力した予約どおりならそれ、手で入れた振替なら内容で探す */
-async function reservationsFor(state: PanelState, transfer: TransferInput): Promise<Reservation[]> {
+/** 予約の状態を変え、一覧に反映する */
+async function mark(state: PanelState, ids: string[], next: ReservationState): Promise<void> {
+  // 予約と関係のない振替のたびに書き込むと、中身が同じでも同期が走る
+  if (ids.length > 0) {
+    await state.store.reservations.mark(ids, next);
+  }
+  await refresh(state);
+}
+
+/** 入力した予約どおりの振替ならその予約、手で入れた振替なら内容で探す */
+async function settlementOf(state: PanelState, transfer: TransferInput): Promise<Settlement> {
   if (state.filled !== null && sameMove(state.filled, transfer)) {
-    return state.filled.reservations;
+    return { settled: state.filled.reservations, candidates: [] };
   }
-  return matchReservations(await state.store.reservations.load(), transfer);
+  return findSettlement(await state.store.reservations.load(), transfer);
 }
 
-/** 成立した振替で片づいた予約 */
-export interface SettledReservations {
-  ids: string[];
-  memo: string;
-}
-
-async function settle(
-  state: PanelState,
-  transfer: TransferInput,
-): Promise<SettledReservations | null> {
-  const matched = await reservationsFor(state, transfer);
-  if (matched.length === 0) {
-    return null;
-  }
-  const ids = idsOf(matched);
-  await state.store.reservations.mark(ids, "done");
+async function settle(state: PanelState, transfer: TransferInput): Promise<Settlement> {
+  const settlement = await settlementOf(state, transfer);
+  // 入力した内容はこの振替で使い終わった。次の振替を、済んだ予約と取り違えない
   state.filled = null;
   state.message = "";
-  await refresh(state);
-  return { ids, memo: combinedMemo(matched) };
+  await mark(state, idsOf(settlement.settled), "done");
+  return settlement;
 }
 
 export interface ReservationPanel {
   /** DOMが変わるたびに呼ぶ。振替フォームが出たら一覧を出す */
   handleMutation: () => void;
   /** 振替が成立したときに呼ぶ。片づいた予約があれば済みにする */
-  settle: (transfer: TransferInput) => Promise<SettledReservations | null>;
+  settle: (transfer: TransferInput) => Promise<Settlement>;
+  /** 予約の状態を変える。storeを直に変えると、一覧に古い予約が残る */
+  mark: (ids: string[], state: ReservationState) => Promise<void>;
   cancel: () => void;
 }
 
@@ -203,6 +206,7 @@ export function createReservationPanel(doc: Document, store: HistoryStore): Rese
   return {
     handleMutation: (): void => handleMutation(state),
     settle: (transfer) => settle(state, transfer),
+    mark: (ids, next) => mark(state, ids, next),
     cancel: (): void => {
       clearTimeout(state.verifyTimer);
       doc.removeEventListener("visibilitychange", onVisible);

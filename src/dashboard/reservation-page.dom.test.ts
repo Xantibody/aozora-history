@@ -122,7 +122,7 @@ describe("予約ページ", () => {
     [{ from: wallet.id, to: savings.id, amount: "" }, "1円以上の数字"],
     [{ from: wallet.id, to: savings.id, amount: "0" }, "1円以上の数字"],
     [{ from: wallet.id, to: savings.id, amount: "-100" }, "1円以上の数字"],
-    [{ from: wallet.id, to: savings.id, amount: "9".repeat(20) }, "1円以上の数字"],
+    [{ from: wallet.id, to: savings.id, amount: "9".repeat(20) }, "大きすぎます"],
   ])("足りない・おかしい内容では予約せず、理由を出す: %o", (values, reason) => {
     const { onAddReservation } = open();
 
@@ -161,6 +161,30 @@ describe("予約ページ", () => {
     expect(amounts).toStrictEqual(["8,000円", "700円"]);
     expect(groups[0].textContent).toContain("2件を合算");
     expect(groups[0].querySelectorAll(".reservation")).toHaveLength(2);
+  });
+
+  it("全部実行すると残高が足りない口座と、一覧にない口座を知らせる", () => {
+    const closed = { id: "999", name: "09: 解約した口座" };
+    open({
+      reservations: [
+        reservation("a", { amount: 100_000 }),
+        reservation("b", { amount: 30_000 }),
+        reservation("c", { from: savings, to: closed, amount: 100 }),
+      ],
+    });
+
+    const issues = [...root.querySelectorAll(".reservation-issues li")].map(
+      (issue) => issue.textContent,
+    );
+    expect(issues).toHaveLength(2);
+    expect(issues[0]).toContain("01: お財布 が608円足りません");
+    expect(issues[1]).toContain("09: 解約した口座 は、いまの口座の一覧にありません");
+  });
+
+  it("予約に困ることがなければ、何も知らせない", () => {
+    open({ reservations: [reservation("a")] });
+
+    expect(root.querySelector(".reservation-issues")).toBeNull();
   });
 
   it("未実行の予約を済みにできる", () => {
