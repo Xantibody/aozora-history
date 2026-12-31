@@ -54,6 +54,25 @@ export function buildPanel(doc: Document, id: string, palette: PanelPalette): HT
   return panel;
 }
 
+/**
+ * 書き込みが終わるまで、「閉じる」以外のボタンを押せなくする。
+ * 途中で別の操作を始めると、片方だけが済んだ記録が残る
+ */
+export async function holdButtons(panel: HTMLElement, write: () => Promise<void>): Promise<void> {
+  const buttons = [...panel.querySelectorAll<HTMLButtonElement>("button:not(.close)")];
+  const setDisabled = (disabled: boolean): void => {
+    for (const button of buttons) {
+      button.disabled = disabled;
+    }
+  };
+  setDisabled(true);
+  try {
+    await write();
+  } finally {
+    setDisabled(false);
+  }
+}
+
 /** パネルの主な操作のボタン */
 export function buildPrimaryButton(
   doc: Document,
