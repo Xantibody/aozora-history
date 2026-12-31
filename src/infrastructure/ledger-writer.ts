@@ -37,10 +37,10 @@ async function writeAfter(
  * 順番待ちは作ったものごとに持つ。同じstorageに2つ作ると互いに待たないので、
  * 拡張ではbackgroundだけが作り、他の画面は `createRemoteLedgerWriter` で頼む
  */
-export function createLedgerWriter(storage: StorageArea, now: () => number): LedgerWriter {
+export function createLedgerWriter(storage: StorageArea): LedgerWriter {
   let latest: Promise<unknown> = Promise.resolve();
   return (write) => {
-    const run = writeAfter(latest, storage, (ledger) => applyLedgerWrite(ledger, write, now));
+    const run = writeAfter(latest, storage, (ledger) => applyLedgerWrite(ledger, write));
     latest = run;
     return run;
   };

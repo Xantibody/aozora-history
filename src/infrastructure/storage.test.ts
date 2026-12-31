@@ -151,7 +151,7 @@ describe("HistoryStoreの振替削除", () => {
     await store.deleteTransfer(transfer);
 
     await expect(store.loadComments()).resolves.toStrictEqual({
-      "transfer:2": { text: "", updatedAt: 3 },
+      "transfer:2": { text: "", updatedAt: 2 },
     });
   });
 

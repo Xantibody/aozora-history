@@ -42,7 +42,7 @@ export class ReservationStore {
   }
 
   public async mark(ids: string[], state: ReservationState): Promise<Reservation[]> {
-    await this.write({ kind: "markReservations", ids, state });
+    await this.write({ kind: "markReservations", ids, state, at: this.now() });
     return this.load();
   }
 }

@@ -11,7 +11,7 @@ const SYNC_DELAY_MS = 3000;
 
 const fetchFn: FetchLike = (url, init) => fetch(url, init);
 // 台帳へ書くのはここだけ。銀行のページとダッシュボードからの書き込みも、同じ順番待ちに並べる
-const writeLedger = createLedgerWriter(browser.storage.local, Date.now);
+const writeLedger = createLedgerWriter(browser.storage.local);
 const store = new HistoryStore(browser.storage.local, Date.now, writeLedger);
 const autoSync = new AutoSync(store, {
   runSync: (config): Promise<LedgerData> =>

@@ -43,7 +43,7 @@ describe("別々の画面からの書き込み", () => {
 
   beforeEach(() => {
     const storage = slowStorage();
-    const answer = answerLedgerWrites(createLedgerWriter(storage, now));
+    const answer = answerLedgerWrites(createLedgerWriter(storage));
     // 実物のメッセージも、値を複製して渡す
     const page = (): HistoryStore =>
       new HistoryStore(
@@ -104,7 +104,7 @@ describe("answerLedgerWrites", () => {
 describe("createLedgerWriter", () => {
   it("内容が変わらない書き込みでは保存しない", async () => {
     const storage = slowStorage();
-    const write = createLedgerWriter(storage, () => 9);
+    const write = createLedgerWriter(storage);
     await write({ kind: "addTransfer", transfer: { transferredAt: 1, ...move } });
     const set = vi.spyOn(storage, "set");
 
@@ -127,7 +127,7 @@ describe("createRemoteLedgerWriter", () => {
     { kind: "addSnapshot", snapshot: { takenAt: 1, updatedAt: "", accounts } },
   ])("書いた後、答える前に止まったら送り直し、記録は増やさない: $kind", async (added) => {
     const storage = slowStorage();
-    const answer = answerLedgerWrites(createLedgerWriter(storage, now));
+    const answer = answerLedgerWrites(createLedgerWriter(storage));
     const send = vi
       .fn<(message: unknown) => Promise<unknown>>((message) => Promise.resolve(answer(message)))
       .mockImplementationOnce(async (message) => {
@@ -144,7 +144,7 @@ describe("createRemoteLedgerWriter", () => {
 
   it("届く前に止まっていたら、送り直して記録する", async () => {
     const storage = slowStorage();
-    const answer = answerLedgerWrites(createLedgerWriter(storage, now));
+    const answer = answerLedgerWrites(createLedgerWriter(storage));
     const send = vi
       .fn<(message: unknown) => Promise<unknown>>((message) => Promise.resolve(answer(message)))
       .mockRejectedValueOnce(stopped);
