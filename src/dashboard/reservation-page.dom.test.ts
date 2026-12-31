@@ -158,6 +158,25 @@ describe("予約ページ", () => {
     expect(onAddReservation).toHaveBeenCalledTimes(2);
   });
 
+  it("保存が終わるまでは書き換えられず、書いた内容が黙って消えない", async () => {
+    const { onAddReservation } = open();
+    const saving: (() => void)[] = [];
+    onAddReservation.mockReturnValue(
+      new Promise((resolve) => {
+        saving.push(resolve);
+      }),
+    );
+    const editable = (): boolean[] =>
+      ["from", "to", "amount", "memo"].map((name) => !field(name).matches(":disabled"));
+    write({ from: wallet.id, to: savings.id, amount: "5000" });
+
+    submit();
+    expect(editable()).toStrictEqual([false, false, false, false]);
+
+    saving[0]();
+    await vi.waitFor(() => expect(editable()).toStrictEqual([true, true, true, true]));
+  });
+
   it("保存に失敗したら書きかけを残し、もう一度押せる", async () => {
     const { onAddReservation } = open();
     onAddReservation.mockRejectedValueOnce(new Error("容量不足"));
