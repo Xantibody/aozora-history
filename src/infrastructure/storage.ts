@@ -4,18 +4,18 @@ import type {
   TranMapping,
 } from "../domain/bank-settings.ts";
 import type { BalanceSnapshot, TransferRecord } from "../domain/ledger.ts";
-import { RESERVATIONS_KEY, ReservationStore } from "./reservation-store.ts";
-import { appendSnapshot, transferKey } from "../domain/ledger.ts";
-import { migrateComment, transferCommentKey } from "../domain/comments.ts";
+import { ledgerReaders, loadLedger } from "./ledger-storage.ts";
 import type { CollectReport } from "../domain/diagnostics.ts";
 import type { Comments } from "../domain/comments.ts";
 import type { LedgerData } from "../domain/merge.ts";
-import type { StatementEntry } from "../domain/statement.ts";
+import type { LedgerWriter } from "./ledger-writer.ts";
+import { ReservationStore } from "./reservation-store.ts";
 import type { SyncConfig } from "./r2client.ts";
 import { SyncStatusStore } from "./sync-status.ts";
-import { mergeStatements } from "../domain/statement.ts";
+import { createLedgerWriter } from "./ledger-writer.ts";
 
 export type { Comments } from "../domain/comments.ts";
+export { LEDGER_KEYS } from "./ledger-storage.ts";
 export { LAST_SYNCED_KEY, SYNC_FAILURE_KEY } from "./sync-status.ts";
 
 export interface StorageArea {
@@ -23,11 +23,6 @@ export interface StorageArea {
   set: (items: Record<string, unknown>) => Promise<void>;
 }
 
-const SNAPSHOTS_KEY = "balanceSnapshots";
-const TRANSFERS_KEY = "transferRecords";
-const STATEMENTS_KEY = "statementEntries";
-const COMMENTS_KEY = "comments";
-const DELETIONS_KEY = "transferDeletions";
 const SYNC_CONFIG_KEY = "syncConfig";
 /**
  * 定額自動振替の設定。銀行側の設定をそのまま写したもので記録ではないため、
@@ -47,27 +42,13 @@ export const LAST_COLLECT_KEY = "lastCollectReport";
 /** 最後に銀行APIから取得した時刻。同上の理由でLEDGER_KEYSに含めない */
 export const LAST_COLLECTED_KEY = "lastCollectedAt";
 
-/** 台帳本体を構成するstorageキー。同期のトリガー判定に使う */
-export const LEDGER_KEYS = [
-  SNAPSHOTS_KEY,
-  TRANSFERS_KEY,
-  STATEMENTS_KEY,
-  COMMENTS_KEY,
-  DELETIONS_KEY,
-  RESERVATIONS_KEY,
-] as const;
-
-export function addTransfer(
-  transfers: TransferRecord[],
-  transfer: TransferRecord,
-): TransferRecord[] {
-  return [...transfers, transfer];
-}
-
 export class HistoryStore {
   private readonly storage: StorageArea;
 
   private readonly now: () => number;
+
+  /** 台帳への書き込みはすべてここを通す。直に書くと、別の画面の書き込みを消しうる */
+  private readonly write: LedgerWriter;
 
   /** R2との同期の記録。台帳と同じ場所に置くが、台帳には含めない */
   public readonly syncStatus: SyncStatusStore;
@@ -75,56 +56,48 @@ export class HistoryStore {
   /** 移動の予約 */
   public readonly reservations: ReservationStore;
 
-  public constructor(storage: StorageArea, now: () => number = Date.now) {
+  /** writeを省くとその場で書く。拡張では、書き込みを1か所に集めるものを渡す */
+  public constructor(
+    storage: StorageArea,
+    now: () => number = Date.now,
+    write: LedgerWriter = createLedgerWriter(storage, now),
+  ) {
     this.storage = storage;
     this.now = now;
+    this.write = write;
     this.syncStatus = new SyncStatusStore(storage, now);
-    this.reservations = new ReservationStore(storage, now);
+    this.reservations = new ReservationStore(storage, { now, write });
   }
 
-  public async loadSnapshots(): Promise<BalanceSnapshot[]> {
-    const items = await this.storage.get(SNAPSHOTS_KEY);
-    return (items[SNAPSHOTS_KEY] as BalanceSnapshot[] | undefined) ?? [];
+  public loadSnapshots(): Promise<BalanceSnapshot[]> {
+    return ledgerReaders.snapshots(this.storage);
   }
 
-  public async loadTransfers(): Promise<TransferRecord[]> {
-    const items = await this.storage.get(TRANSFERS_KEY);
-    return (items[TRANSFERS_KEY] as TransferRecord[] | undefined) ?? [];
+  public loadTransfers(): Promise<TransferRecord[]> {
+    return ledgerReaders.transfers(this.storage);
   }
 
   /** 直前と残高が変わっていた場合のみ保存し、保存したかどうかを返す */
   public async recordSnapshot(snapshot: BalanceSnapshot): Promise<boolean> {
-    const history = await this.loadSnapshots();
-    const appended = appendSnapshot(history, snapshot);
-    if (appended.length === history.length) {
-      return false;
-    }
-    await this.storage.set({ [SNAPSHOTS_KEY]: appended });
-    return true;
+    const changed = await this.write({ kind: "addSnapshot", snapshot });
+    return changed.length > 0;
   }
 
   public async recordTransfer(transfer: TransferRecord): Promise<void> {
-    const transfers = await this.loadTransfers();
-    await this.storage.set({ [TRANSFERS_KEY]: addTransfer(transfers, transfer) });
+    await this.write({ kind: "addTransfer", transfer });
   }
 
-  public async loadStatements(): Promise<StatementEntry[]> {
-    const items = await this.storage.get(STATEMENTS_KEY);
-    return (items[STATEMENTS_KEY] as StatementEntry[] | undefined) ?? [];
+  public loadStatements(): Promise<LedgerData["statements"]> {
+    return ledgerReaders.statements(this.storage);
   }
 
   /**
    * 取得した明細を取り込む。銀行APIは毎回同じ明細を返すため、内容が
    * 変わらなければ書き込まない(自動同期の空振りを防ぐ)。保存したかどうかを返す
    */
-  public async recordStatements(incoming: StatementEntry[]): Promise<boolean> {
-    const existing = await this.loadStatements();
-    const merged = mergeStatements(existing, incoming);
-    if (JSON.stringify(merged) === JSON.stringify(existing)) {
-      return false;
-    }
-    await this.storage.set({ [STATEMENTS_KEY]: merged });
-    return true;
+  public async recordStatements(statements: LedgerData["statements"]): Promise<boolean> {
+    const changed = await this.write({ kind: "mergeStatements", statements });
+    return changed.length > 0;
   }
 
   public async loadAutoTransfers(): Promise<AutoTransferSetting[]> {
@@ -213,63 +186,26 @@ export class HistoryStore {
     await this.storage.set({ [LAST_COLLECTED_KEY]: null });
   }
 
-  public async loadComments(): Promise<Comments> {
-    const items = await this.storage.get(COMMENTS_KEY);
-    const stored = (items[COMMENTS_KEY] as Record<string, unknown> | undefined) ?? {};
-    return Object.fromEntries(
-      Object.entries(stored).map(([key, value]) => [key, migrateComment(value)]),
-    );
+  public loadComments(): Promise<Comments> {
+    return ledgerReaders.comments(this.storage);
   }
 
-  public async loadDeletions(): Promise<Record<string, number>> {
-    const items = await this.storage.get(DELETIONS_KEY);
-    return (items[DELETIONS_KEY] as Record<string, number> | undefined) ?? {};
+  public loadDeletions(): Promise<Record<string, number>> {
+    return ledgerReaders.deletions(this.storage);
   }
 
   /** 振替を削除する。同期で復活しないよう削除の記録を残し、コメントも削除する */
   public async deleteTransfer(transfer: TransferRecord): Promise<void> {
-    const [transfers, deletions, comments] = await Promise.all([
-      this.loadTransfers(),
-      this.loadDeletions(),
-      this.loadComments(),
-    ]);
-    const key = transferKey(transfer);
-    const items: Record<string, unknown> = {
-      [TRANSFERS_KEY]: transfers.filter((record) => transferKey(record) !== key),
-      [DELETIONS_KEY]: { ...deletions, [key]: this.now() },
-    };
-    const commentKey = transferCommentKey(transfer);
-    if (comments[commentKey] !== undefined && comments[commentKey].text !== "") {
-      comments[commentKey] = { text: "", updatedAt: this.now() };
-      items[COMMENTS_KEY] = comments;
-    }
-    await this.storage.set(items);
+    await this.write({ kind: "deleteTransfer", transfer });
   }
 
-  public async loadLedger(): Promise<LedgerData> {
-    const [snapshots, transfers, statements, comments, deletions, reservations] = await Promise.all(
-      [
-        this.loadSnapshots(),
-        this.loadTransfers(),
-        this.loadStatements(),
-        this.loadComments(),
-        this.loadDeletions(),
-        this.reservations.load(),
-      ],
-    );
-    return { snapshots, transfers, statements, comments, deletions, reservations };
+  public loadLedger(): Promise<LedgerData> {
+    return loadLedger(this.storage);
   }
 
-  public async replaceLedger(data: LedgerData): Promise<void> {
-    // 予約の読み直しを待つと、その間に他の記録が書かれて消える。待たずに書く
-    const others = this.storage.set({
-      [SNAPSHOTS_KEY]: data.snapshots,
-      [TRANSFERS_KEY]: data.transfers,
-      [STATEMENTS_KEY]: data.statements,
-      [COMMENTS_KEY]: data.comments,
-      [DELETIONS_KEY]: data.deletions,
-    });
-    await Promise.all([others, this.reservations.merge(data.reservations)]);
+  /** 別の端末やファイルの台帳を取り込む。いまある記録とはマージし、上書きはしない */
+  public async mergeLedger(ledger: LedgerData): Promise<void> {
+    await this.write({ kind: "mergeLedger", ledger });
   }
 
   public async loadLastCollectedAt(): Promise<number | null> {
@@ -290,10 +226,8 @@ export class HistoryStore {
     await this.storage.set({ [SYNC_CONFIG_KEY]: config });
   }
 
-  /** 空のコメントは削除。キーごと消さず削除の記録(tombstone)を残し、同期で復活しないようにする */
+  /** 空のコメントは削除として扱う */
   public async setComment(key: string, text: string): Promise<void> {
-    const comments = await this.loadComments();
-    comments[key] = { text: text.trim(), updatedAt: this.now() };
-    await this.storage.set({ [COMMENTS_KEY]: comments });
+    await this.write({ kind: "setComment", key, text });
   }
 }

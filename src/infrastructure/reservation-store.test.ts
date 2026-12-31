@@ -66,7 +66,7 @@ describe("予約の保存", () => {
     let replacing = Promise.resolve();
     vi.spyOn(storage!, "get").mockImplementationOnce((key) => {
       const items = read(key);
-      replacing = ledger.replaceLedger(replaced);
+      replacing = ledger.mergeLedger(replaced);
       return items;
     });
 
@@ -82,7 +82,7 @@ describe("予約の保存", () => {
     const stale = await ledger.loadLedger();
     await ledger.reservations.mark([added.id], "done");
 
-    await ledger.replaceLedger(stale);
+    await ledger.mergeLedger(stale);
 
     const [stored] = await ledger.reservations.load();
     expect(stored.state).toBe("done");

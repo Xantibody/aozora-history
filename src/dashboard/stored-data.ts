@@ -150,7 +150,7 @@ export async function importFile(
   try {
     const imported = parseLedgerJson(text);
     const merged = mergeLedgers(currentLedger(data), imported);
-    await store.replaceLedger(merged);
+    await store.mergeLedger(merged);
     applyLedger(data, merged);
     return `読み込みました（スナップショット${merged.snapshots.length}件・振替${merged.transfers.length}件）`;
   } catch (error) {
