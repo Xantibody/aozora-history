@@ -157,7 +157,7 @@ export function reservationForm(ctx: RenderContext): HTMLElement {
     el(
       "p",
       `note mt-3 ${FINE_PRINT}`,
-      "予約だけではお金は動きません。銀行サイトで振り替えたら「済みにする」を押してください。",
+      "予約だけではお金は動きません。銀行サイトの振替ページを開くと、ここに書いた内容を入力できます。",
     ),
   );
   return node;

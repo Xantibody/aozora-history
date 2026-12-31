@@ -1,39 +1,12 @@
+import { buildPanel, buildPrimaryButton, resolvePalette } from "./panel-style.ts";
 import type { HistoryStore } from "./infrastructure/storage.ts";
+import type { PanelPalette } from "./panel-style.ts";
 import type { TransferRecord } from "./domain/ledger.ts";
 
-const PANEL_ID = "aozora-history-comment";
-
-// ダッシュボードと同じ視覚言語(slate/skyのデザイントークン)。銀行サイトには
-// TailwindがないためHEX値をインラインで当てる
-const PROMPT_PALETTES = {
-  light: {
-    surface: "#fff",
-    border: "#e2e8f0", // slate-200
-    text: "#0f172a", // slate-900
-    subtle: "#64748b", // slate-500
-    inputBorder: "#cbd5e1", // slate-300
-    accent: "#0284c7", // sky-600
-    accentText: "#fff",
-    focusRing: "#0ea5e9", // sky-500
-    danger: "#be123c", // rose-700
-  },
-  dark: {
-    surface: "#020617", // slate-950
-    border: "#1e293b", // slate-800
-    text: "#f1f5f9", // slate-100
-    subtle: "#94a3b8", // slate-400
-    inputBorder: "#475569", // slate-600
-    accent: "#38bdf8", // sky-400
-    accentText: "#020617",
-    focusRing: "#38bdf8",
-    danger: "#fb7185", // rose-400
-  },
-};
+export const COMMENT_PANEL_ID = "aozora-history-comment";
 
 /** 候補チップとして見せる件数。残りはdatalist(対応環境のみ)で補う */
 const MAX_SUGGESTION_CHIPS = 5;
-
-type PromptPalette = typeof PROMPT_PALETTES.light;
 
 export interface CommentPrompt {
   key: string;
@@ -49,35 +22,12 @@ export interface CommentPrompt {
 interface PromptContext extends CommentPrompt {
   doc: Document;
   store: HistoryStore;
-  palette: PromptPalette;
+  palette: PanelPalette;
   panel: HTMLDivElement;
   input: HTMLInputElement;
 }
 
-/**
- * 明暗を固定している人にはその通りに描く。「システムに合わせる」(既定)と
- * 未設定・知らない値のときだけOSの設定を見る
- */
-function resolvePalette(doc: Document, theme: string | null): PromptPalette {
-  if (theme === "light" || theme === "dark") {
-    return PROMPT_PALETTES[theme];
-  }
-  const dark = doc.defaultView?.matchMedia?.("(prefers-color-scheme: dark)").matches === true;
-  return dark ? PROMPT_PALETTES.dark : PROMPT_PALETTES.light;
-}
-
-function buildPanel(doc: Document, palette: PromptPalette): HTMLDivElement {
-  const panel = doc.createElement("div");
-  panel.id = PANEL_ID;
-  panel.style.cssText =
-    "position:fixed;right:16px;bottom:16px;z-index:2147483647;display:flex;flex-direction:column;gap:10px;" +
-    `width:min(360px,calc(100vw - 32px));box-sizing:border-box;background:${palette.surface};color:${palette.text};` +
-    `border:1px solid ${palette.border};border-radius:14px;padding:12px 14px;` +
-    "box-shadow:0 4px 24px rgba(15,23,42,.18);font:14px -apple-system,BlinkMacSystemFont,'Segoe UI','Hiragino Sans','Noto Sans JP',system-ui,sans-serif;";
-  return panel;
-}
-
-function buildInput(doc: Document, palette: PromptPalette): HTMLInputElement {
+function buildInput(doc: Document, palette: PanelPalette): HTMLInputElement {
   const input = doc.createElement("input");
   input.type = "text";
   input.placeholder = "コメント";
@@ -102,13 +52,8 @@ async function saveComment(context: PromptContext): Promise<void> {
 }
 
 function buildSaveButton(context: PromptContext): HTMLButtonElement {
-  const save = context.doc.createElement("button");
-  save.type = "button";
+  const save = buildPrimaryButton(context.doc, "保存", context.palette);
   save.className = "save";
-  save.textContent = "保存";
-  save.style.cssText =
-    `font:inherit;font-weight:600;background:${context.palette.accent};color:${context.palette.accentText};` +
-    "border:none;border-radius:8px;padding:8px 16px;min-height:40px;cursor:pointer;";
   save.addEventListener("click", () => {
     void saveComment(context);
   });
@@ -153,7 +98,7 @@ function buildHeader(context: PromptContext): HTMLDivElement {
 
 function buildSuggestionList(context: PromptContext): HTMLDataListElement {
   const list = context.doc.createElement("datalist");
-  list.id = `${PANEL_ID}-suggestions`;
+  list.id = `${COMMENT_PANEL_ID}-suggestions`;
   for (const text of context.suggestions) {
     const option = context.doc.createElement("option");
     option.value = text;
@@ -231,9 +176,9 @@ function buildUndoButton(context: PromptContext): HTMLButtonElement {
 
 /** 銀行サイトのCSSに影響されないよう、スタイルはすべてインラインで当てる */
 export function showCommentPrompt(doc: Document, store: HistoryStore, prompt: CommentPrompt): void {
-  doc.querySelector(`#${PANEL_ID}`)?.remove();
+  doc.querySelector(`#${COMMENT_PANEL_ID}`)?.remove();
   const palette = resolvePalette(doc, prompt.theme);
-  const panel = buildPanel(doc, palette);
+  const panel = buildPanel(doc, COMMENT_PANEL_ID, palette);
   const input = buildInput(doc, palette);
   const context: PromptContext = { doc, store, palette, panel, input, ...prompt };
   panel.append(buildHeader(context), buildInputRow(context), buildSuggestionList(context));
