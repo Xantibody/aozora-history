@@ -60,7 +60,7 @@ export class HistoryStore {
   public constructor(
     storage: StorageArea,
     now: () => number = Date.now,
-    write: LedgerWriter = createLedgerWriter(storage),
+    write: LedgerWriter = createLedgerWriter(storage, now),
   ) {
     this.storage = storage;
     this.now = now;
@@ -196,7 +196,7 @@ export class HistoryStore {
 
   /** 振替を削除する。同期で復活しないよう削除の記録を残し、コメントも削除する */
   public async deleteTransfer(transfer: TransferRecord): Promise<void> {
-    await this.write({ kind: "deleteTransfer", transfer, at: this.now() });
+    await this.write({ kind: "deleteTransfer", transfer });
   }
 
   public loadLedger(): Promise<LedgerData> {
@@ -228,6 +228,6 @@ export class HistoryStore {
 
   /** 空のコメントは削除として扱う */
   public async setComment(key: string, text: string): Promise<void> {
-    await this.write({ kind: "setComment", key, text, at: this.now() });
+    await this.write({ kind: "setComment", key, text });
   }
 }

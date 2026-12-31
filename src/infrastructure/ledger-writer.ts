@@ -6,18 +6,35 @@ import { applyLedgerWrite } from "../domain/ledger-write.ts";
 
 type LedgerPart = keyof LedgerData;
 
-/** 台帳へ書き込み、変わった記録の種類を返す。変わらなければ何も書かず、空を返す */
-export type LedgerWriter = (write: LedgerWrite) => Promise<LedgerPart[]>;
+/**
+ * 台帳へ書き込み、変わった記録の種類を返す。変わらなければ台帳には書かず、空を返す。
+ * requestIdは他の画面からの頼みに付く番号。同じ番号の書き込みは1度しか反映しない
+ */
+export type LedgerWriter = (write: LedgerWrite, requestId?: string) => Promise<LedgerPart[]>;
 
 const LEDGER_PARTS = Object.keys(LEDGER_KEY) as LedgerPart[];
 
-async function writeAfter(
-  previous: Promise<unknown>,
+/** もう反映した頼みと、その答え。台帳ではないので同期しない */
+const ANSWERED_KEY = "answeredLedgerWrites";
+
+/** 覚えておく頼みの数。送り直しはすぐに届くので、直近のものだけでよい */
+const MAX_ANSWERED = 100;
+
+interface Answered {
+  id: string;
+  changed: LedgerPart[];
+}
+
+async function loadAnswered(storage: StorageArea): Promise<Answered[]> {
+  const items = await storage.get(ANSWERED_KEY);
+  return (items[ANSWERED_KEY] as Answered[] | undefined) ?? [];
+}
+
+async function writeOnce(
   storage: StorageArea,
   apply: (ledger: LedgerData) => LedgerData,
+  extra: (changed: LedgerPart[]) => Record<string, unknown>,
 ): Promise<LedgerPart[]> {
-  // 前の書き込みが失敗していても、次の書き込みは止めない
-  await Promise.allSettled([previous]);
   const before = await loadLedger(storage);
   const after = apply(before);
   // 同じ内容でも書けばstorage.onChangedが鳴り、画面の描き直しと自動同期が空振りする
@@ -25,10 +42,32 @@ async function writeAfter(
     (part) =>
       before[part] !== after[part] && JSON.stringify(before[part]) !== JSON.stringify(after[part]),
   );
-  if (changed.length > 0) {
-    await storage.set(Object.fromEntries(changed.map((part) => [LEDGER_KEY[part], after[part]])));
+  const parts = Object.fromEntries(changed.map((part) => [LEDGER_KEY[part], after[part]]));
+  const items = { ...parts, ...extra(changed) };
+  if (Object.keys(items).length > 0) {
+    await storage.set(items);
   }
   return changed;
+}
+
+/**
+ * 他の画面からの頼みを反映する。答える前にbackgroundが止まると、頼んだ側は同じ番号で
+ * 送り直してくる。もう反映したかを確実に見分けられるよう、番号は台帳と同時に書く。
+ * 内容や時刻では見分けられない(間に別の変更が入ることも、端末の時計がずれていることもある)
+ */
+async function writeRequested(
+  storage: StorageArea,
+  apply: (ledger: LedgerData) => LedgerData,
+  id: string,
+): Promise<LedgerPart[]> {
+  const answered = await loadAnswered(storage);
+  const earlier = answered.find((each) => each.id === id);
+  if (earlier !== undefined) {
+    return earlier.changed;
+  }
+  return writeOnce(storage, apply, (changed) => ({
+    [ANSWERED_KEY]: [...answered, { id, changed }].slice(-MAX_ANSWERED),
+  }));
 }
 
 /**
@@ -37,10 +76,22 @@ async function writeAfter(
  * 順番待ちは作ったものごとに持つ。同じstorageに2つ作ると互いに待たないので、
  * 拡張ではbackgroundだけが作り、他の画面は `createRemoteLedgerWriter` で頼む
  */
-export function createLedgerWriter(storage: StorageArea): LedgerWriter {
+export function createLedgerWriter(storage: StorageArea, now: () => number): LedgerWriter {
   let latest: Promise<unknown> = Promise.resolve();
-  return (write) => {
-    const run = writeAfter(latest, storage, (ledger) => applyLedgerWrite(ledger, write));
+  const writeAfter = async (
+    previous: Promise<unknown>,
+    write: LedgerWrite,
+    requestId?: string,
+  ): Promise<LedgerPart[]> => {
+    // 前の書き込みが失敗していても、次の書き込みは止めない
+    await Promise.allSettled([previous]);
+    const apply = (ledger: LedgerData): LedgerData => applyLedgerWrite(ledger, write, now);
+    return requestId === undefined
+      ? writeOnce(storage, apply, () => ({}))
+      : writeRequested(storage, apply, requestId);
+  };
+  return (write, requestId) => {
+    const run = writeAfter(latest, write, requestId);
     latest = run;
     return run;
   };
@@ -50,6 +101,7 @@ const MESSAGE_TYPE = "writeLedger";
 
 interface LedgerMessage {
   type: typeof MESSAGE_TYPE;
+  id: string;
   write: LedgerWrite;
 }
 
@@ -73,14 +125,13 @@ const MAX_SEND_ATTEMPTS = 3;
 /**
  * 答えが返るまで送り直す。backgroundは使われないと止まり、止まる瞬間に送ると
  * 答えが返らない。放っておくと、成立した振替の記録を落とす。
- * 書いた後に止まったのかは区別できないため、送り直したことを添える
+ * 書いた後に止まったのかは区別できないため、同じ番号のまま送って受け手に任せる
  */
 async function sendUntilAnswered(
   send: Send,
-  write: LedgerWrite,
+  message: LedgerMessage,
   attempts: number,
 ): Promise<unknown> {
-  const message: LedgerMessage = { type: MESSAGE_TYPE, write };
   try {
     return await send(message);
   } catch (error) {
@@ -88,14 +139,15 @@ async function sendUntilAnswered(
     if (!unanswered || attempts <= 1) {
       throw error;
     }
-    return sendUntilAnswered(send, { ...write, resent: true }, attempts - 1);
+    return sendUntilAnswered(send, message, attempts - 1);
   }
 }
 
 /** backgroundに書いてもらう */
 export function createRemoteLedgerWriter(send: Send): LedgerWriter {
   return async (write) => {
-    const answer = await sendUntilAnswered(send, write, MAX_SEND_ATTEMPTS);
+    const message: LedgerMessage = { type: MESSAGE_TYPE, id: crypto.randomUUID(), write };
+    const answer = await sendUntilAnswered(send, message, MAX_SEND_ATTEMPTS);
     return answer as LedgerPart[];
   };
 }
@@ -104,5 +156,5 @@ export function createRemoteLedgerWriter(send: Send): LedgerWriter {
 export function answerLedgerWrites(
   writer: LedgerWriter,
 ): (message: unknown) => Promise<LedgerPart[]> | undefined {
-  return (message) => (isLedgerMessage(message) ? writer(message.write) : undefined);
+  return (message) => (isLedgerMessage(message) ? writer(message.write, message.id) : undefined);
 }

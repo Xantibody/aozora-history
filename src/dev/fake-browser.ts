@@ -56,7 +56,7 @@ export function createFakeBrowser(): FakeBrowser {
     }
   });
   // 拡張ではbackgroundが応える。プレビューにはないので、同じハンドラをここで動かす
-  const answer = answerLedgerWrites(createLedgerWriter(local));
+  const answer = answerLedgerWrites(createLedgerWriter(local, Date.now));
 
   return {
     storage: {
