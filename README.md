@@ -132,6 +132,8 @@ PC・モバイルのFirefox間で記録を共有できる。
   削除も編集として扱うため、他端末に残る古い記録で復活することはない
 - 書き戻すのはマージ結果と食い違う側だけ。R2へは読んだ版から変わっていないときだけ書き、
   他端末と重なったら取り直してマージし直す(後から書いた方が先の記録を消さないように)
+- 予約を知らない古い版(v0.14.6まで)の端末が混ざると、その端末が同期したときに
+  R2から予約が落ちる。予約を書いた端末には残り、次の同期で戻る。端末の版は揃えておくこと
 
 > [!WARNING]
 > 認証情報は `browser.storage.local` に平文で保存される。
@@ -140,7 +142,7 @@ PC・モバイルのFirefox間で記録を共有できる。
 ## データの持ち出し
 
 R2上のオブジェクト(既定のキーは`aozora-history.json`)は素のJSON
-(`{snapshots, transfers, statements, comments, deletions}`)で、
+(`{snapshots, transfers, statements, comments, deletions, reservations}`)で、
 S3互換のクライアントをR2のエンドポイント(`https://<アカウントID>.r2.cloudflarestorage.com`)に
 同期と同じアクセスキーでつなげば取れる。
 

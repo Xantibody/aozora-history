@@ -1,0 +1,90 @@
+import { changeState, createReservation, mergeReservations } from "./reservation.ts";
+import { describe, expect, it } from "vitest";
+import type { Reservation } from "./reservation.ts";
+
+const wallet = { id: "1", name: "01: お財布" };
+const savings = { id: "2", name: "02: 積立" };
+
+function reservation(id: string, overrides: Partial<Reservation> = {}): Reservation {
+  return {
+    ...createReservation({ from: wallet, to: savings, amount: 5000, memo: "" }, { id, at: 1 }),
+    ...overrides,
+  };
+}
+
+const idsOf = (reservations: Reservation[]): string[] => reservations.map(({ id }) => id);
+
+describe("createReservation", () => {
+  it("未実行の予約を作る。残高など口座の余分な情報は持ち込まない", () => {
+    const from = { ...wallet, balance: 100 };
+
+    expect(
+      createReservation({ from, to: savings, amount: 5000, memo: " 旅行 " }, { id: "a", at: 7 }),
+    ).toStrictEqual({
+      id: "a",
+      from: wallet,
+      to: savings,
+      amount: 5000,
+      memo: "旅行",
+      state: "pending",
+      createdAt: 7,
+      updatedAt: 7,
+    });
+  });
+});
+
+describe("changeState", () => {
+  it("選んだ予約だけの状態と時刻を変える", () => {
+    const [first, second] = changeState([reservation("a"), reservation("b")], ["a"], {
+      state: "done",
+      at: 9,
+    });
+
+    expect(first).toStrictEqual(reservation("a", { state: "done", updatedAt: 9 }));
+    expect(second).toStrictEqual(reservation("b"));
+  });
+
+  it("削除した予約は動かさない", () => {
+    const deleted = reservation("a", { state: "deleted" });
+
+    expect(changeState([deleted], ["a"], { state: "done", at: 9 })).toStrictEqual([deleted]);
+  });
+
+  it("時計の遅れた端末で済みにしても、他端末の古い未実行に負けない", () => {
+    const remote = [reservation("a", { updatedAt: 100 })];
+    const local = changeState(remote, ["a"], { state: "done", at: 50 });
+
+    expect(mergeReservations(remote, local)[0].state).toBe("done");
+  });
+});
+
+describe("mergeReservations", () => {
+  it("両方の予約を書いた順に合わせる", () => {
+    const local = [reservation("b", { createdAt: 3 })];
+    const remote = [reservation("a", { createdAt: 5 }), reservation("c", { createdAt: 1 })];
+
+    expect(idsOf(mergeReservations(local, remote))).toStrictEqual(["c", "b", "a"]);
+  });
+
+  it("同じ予約は後から変えた状態を採る", () => {
+    const pending = reservation("a", { updatedAt: 1 });
+    const done = reservation("a", { state: "done", updatedAt: 2 });
+
+    expect(mergeReservations([pending], [done])).toStrictEqual([done]);
+    expect(mergeReservations([done], [pending])).toStrictEqual([done]);
+  });
+
+  it("削除した予約は、他端末に残る古い予約で復活しない", () => {
+    const deleted = reservation("a", { state: "deleted", updatedAt: 2 });
+
+    expect(mergeReservations([reservation("a")], [deleted])).toStrictEqual([deleted]);
+  });
+
+  it("どちらの端末から見ても同じ並びになる", () => {
+    const [first, second] = [reservation("a"), reservation("b")];
+
+    expect(mergeReservations([first], [second])).toStrictEqual(
+      mergeReservations([second], [first]),
+    );
+  });
+});

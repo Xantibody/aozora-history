@@ -28,6 +28,18 @@ const validLedger = {
   ],
   comments: { "transfer:200": { text: "家賃", updatedAt: 300 } },
   deletions: { "100:133331:133332:5000": 400 },
+  reservations: [
+    {
+      id: "a",
+      from: { id: "133331", name: "01: お財布" },
+      to: { id: "133332", name: "02: 積立" },
+      amount: 3000,
+      memo: "旅行",
+      state: "pending",
+      createdAt: 500,
+      updatedAt: 600,
+    },
+  ],
 };
 
 describe("parseLedgerJson", () => {
@@ -72,6 +84,7 @@ describe("parseLedgerJson", () => {
       statements: [],
       comments: {},
       deletions: {},
+      reservations: [],
     });
   });
 
@@ -80,6 +93,18 @@ describe("parseLedgerJson", () => {
       parseLedgerJson(JSON.stringify({ statements: [{ valueDate: "2026-07-24" }] })),
     ).toThrow("入出金明細");
     expect(() => parseLedgerJson(JSON.stringify({ statements: {} }))).toThrow("入出金明細");
+  });
+
+  it("形式の違う予約はエラーにする", () => {
+    const [reservation] = validLedger.reservations;
+    const broken = [
+      { ...reservation, state: "知らない状態" },
+      { ...reservation, from: null },
+    ];
+
+    for (const value of broken) {
+      expect(() => parseLedgerJson(JSON.stringify({ reservations: [value] }))).toThrow("予約");
+    }
   });
 
   it("JSONとして不正な文字列はエラーにする", () => {

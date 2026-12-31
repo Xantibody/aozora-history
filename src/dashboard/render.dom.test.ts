@@ -1658,7 +1658,14 @@ describe("renderDashboard", () => {
       const prefix = "data:application/json;charset=utf-8,";
       expect(link.href.startsWith(prefix)).toBe(true);
       const json = JSON.parse(decodeURIComponent(link.href.slice(prefix.length)));
-      expect(json).toStrictEqual({ snapshots, transfers, statements: [], comments, deletions });
+      expect(json).toStrictEqual({
+        snapshots,
+        transfers,
+        statements: [],
+        comments,
+        deletions,
+        reservations: [],
+      });
     });
 
     it("CSVエクスポートリンクが振替履歴とコメントを含む", () => {

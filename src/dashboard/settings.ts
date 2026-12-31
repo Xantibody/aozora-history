@@ -27,6 +27,7 @@ function jsonExportLink(data: DashboardData): HTMLAnchorElement {
     statements: data.statements,
     comments: data.comments,
     deletions: data.deletions,
+    reservations: data.reservations,
   };
   exportLink.href = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(ledger))}`;
   return exportLink;

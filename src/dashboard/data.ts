@@ -3,6 +3,7 @@ import type { AutoTransferSetting } from "../domain/auto-transfer.ts";
 import type { CollectReport } from "../domain/diagnostics.ts";
 import type { Comments } from "../domain/comments.ts";
 import type { RegularTransferSetting } from "../domain/regular-transfer.ts";
+import type { Reservation } from "../domain/reservation.ts";
 import type { StatementEntry } from "../domain/statement.ts";
 import type { SyncConfig } from "../infrastructure/r2client.ts";
 import type { SyncFailure } from "../infrastructure/sync-status.ts";
@@ -28,6 +29,8 @@ export interface DashboardData {
   tranMapping: TranMapping | null;
   comments: Comments;
   deletions: Record<string, number>;
+  /** 移動の予約。済んだもの・削除したものも含む */
+  reservations: Reservation[];
   syncConfig: SyncConfig | null;
   lastSyncedAt: number | null;
   /** 最後の同期の失敗。その後に同期できていればnull */

@@ -183,6 +183,7 @@ describe("AutoSync", () => {
       statements: [],
       comments: {},
       deletions: {},
+      reservations: [],
     };
     const results: LedgerData[] = [];
     // 同期中の変更を取りこぼした(=ローカルより古い)結果を返す遅い同期

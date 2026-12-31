@@ -1,7 +1,9 @@
 import type { BalanceSnapshot, TransferRecord } from "./ledger.ts";
 import { appendSnapshot, transferKey } from "./ledger.ts";
 import type { Comments } from "./comments.ts";
+import type { Reservation } from "./reservation.ts";
 import type { StatementEntry } from "./statement.ts";
+import { mergeReservations } from "./reservation.ts";
 import { mergeStatements } from "./statement.ts";
 
 export interface LedgerData {
@@ -12,6 +14,8 @@ export interface LedgerData {
   comments: Comments;
   /** 削除した振替の記録。transferKey → 削除時刻。同期で削除を伝播させるために残す */
   deletions: Record<string, number>;
+  /** これから動かすつもりの移動。済んだもの・削除したものも状態として残す */
+  reservations: Reservation[];
 }
 
 function mergeSnapshots(local: BalanceSnapshot[], remote: BalanceSnapshot[]): BalanceSnapshot[] {
@@ -66,5 +70,6 @@ export function mergeLedgers(local: LedgerData, remote: LedgerData): LedgerData 
     statements: mergeStatements(remote.statements, local.statements),
     comments: mergeComments(local.comments, remote.comments),
     deletions,
+    reservations: mergeReservations(local.reservations, remote.reservations),
   };
 }

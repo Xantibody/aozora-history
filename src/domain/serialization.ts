@@ -1,6 +1,7 @@
 import type { AccountRef, SubAccount } from "./parser.ts";
 import type { BalanceSnapshot, TransferRecord } from "./ledger.ts";
 import type { CommentEntry, Comments } from "./comments.ts";
+import type { Reservation, ReservationState } from "./reservation.ts";
 import type { LedgerData } from "./merge.ts";
 import type { StatementEntry } from "./statement.ts";
 
@@ -38,9 +39,9 @@ function parseSnapshot(value: unknown): BalanceSnapshot {
   };
 }
 
-function parseAccountRef(value: unknown): AccountRef {
+function parseAccountRef(value: unknown, section: string): AccountRef {
   if (!isRecord(value) || typeof value.id !== "string" || typeof value.name !== "string") {
-    throw new FormatError("振替");
+    throw new FormatError(section);
   }
   return { id: value.id, name: value.name };
 }
@@ -55,8 +56,8 @@ function parseTransfer(value: unknown): TransferRecord {
   }
   return {
     transferredAt: value.transferredAt,
-    from: parseAccountRef(value.from),
-    to: parseAccountRef(value.to),
+    from: parseAccountRef(value.from, "振替"),
+    to: parseAccountRef(value.to, "振替"),
     amount: value.amount,
   };
 }
@@ -81,6 +82,35 @@ function parseStatement(value: unknown): StatementEntry {
     // 移動が「普通預金 → 振替 03: 支払い箱」のような経由行に化ける。
     // 口座別明細を取り込む前のファイル・R2オブジェクトには付いていない
     ...(typeof value.accountId === "string" ? { accountId: value.accountId } : {}),
+  };
+}
+
+const RESERVATION_STATES = new Set<unknown>(["pending", "done", "deleted"]);
+
+function isReservationState(value: unknown): value is ReservationState {
+  return RESERVATION_STATES.has(value);
+}
+
+function parseReservation(value: unknown): Reservation {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" ||
+    typeof value.amount !== "number" ||
+    !isReservationState(value.state) ||
+    typeof value.createdAt !== "number" ||
+    typeof value.updatedAt !== "number"
+  ) {
+    throw new FormatError("予約");
+  }
+  return {
+    id: value.id,
+    from: parseAccountRef(value.from, "予約"),
+    to: parseAccountRef(value.to, "予約"),
+    amount: value.amount,
+    memo: typeof value.memo === "string" ? value.memo : "",
+    state: value.state,
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
   };
 }
 
@@ -150,11 +180,13 @@ export function parseLedgerJson(text: string): LedgerData {
   const snapshots = parseSection(parsed.snapshots, "スナップショット");
   const transfers = parseSection(parsed.transfers, "振替");
   const statements = parseSection(parsed.statements, "入出金明細");
+  const reservations = parseSection(parsed.reservations, "予約");
   return {
     snapshots: snapshots.map((snapshot) => parseSnapshot(snapshot)),
     transfers: transfers.map((transfer) => parseTransfer(transfer)),
     statements: statements.map((statement) => parseStatement(statement)),
     comments: parseComments(parsed.comments),
     deletions: parseDeletions(parsed.deletions),
+    reservations: reservations.map((reservation) => parseReservation(reservation)),
   };
 }

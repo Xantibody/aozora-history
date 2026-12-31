@@ -26,6 +26,7 @@ function ledger(overrides: Partial<LedgerData> = {}): LedgerData {
     statements: [],
     comments: {},
     deletions: {},
+    reservations: [],
     ...overrides,
   };
 }
