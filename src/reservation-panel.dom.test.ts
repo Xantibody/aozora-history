@@ -156,6 +156,34 @@ describe("振替ページの予約パネル", () => {
     expect(document.querySelector<HTMLInputElement>("input.input-amount")!.value).toBe("");
   });
 
+  it("口座名の横に、ダッシュボードと同じ並びで決めた口座の色を付ける", async () => {
+    const accounts = [
+      { ...wallet, balance: 1 },
+      { ...savings, balance: 1 },
+      { ...bills, balance: 1 },
+    ];
+    await store!.recordSnapshot({ takenAt: 1, updatedAt: null, accounts });
+    await store!.reservations.add({ from: savings, to: bills, amount: 5000, memo: "" });
+
+    await openForm();
+
+    const dots = [...document.querySelectorAll(`${PANEL} .dot`)];
+    expect(dots.map((dot) => getComputedStyle(dot).backgroundColor)).toStrictEqual([
+      "rgb(213, 94, 0)",
+      "rgb(0, 158, 115)",
+    ]);
+    expect(dots.every((dot) => dot.getBoundingClientRect().width > 0)).toBe(true);
+    expect(rows()).toStrictEqual(["02: 積立 → 03: 支払い箱5,000円入力する"]);
+  });
+
+  it("いまの一覧にない口座には、別の口座と取り違える色を付けない", async () => {
+    await store!.reservations.add({ from: savings, to: bills, amount: 5000, memo: "" });
+
+    await openForm();
+
+    expect(panel()!.querySelector(".dot")).toBeNull();
+  });
+
   it("「入力する」でサイトが受け取れる形で入力し、「確認」は押さない", async () => {
     await store!.reservations.add({ from: savings, to: bills, amount: 12_000, memo: "" });
     await openForm();

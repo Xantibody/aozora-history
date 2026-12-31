@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { data, render, visible } from "./render.fixture.ts";
+import { data, dotColor, render, visible } from "./render.fixture.ts";
 import { usePhone, useWideScreen } from "./screen.fixture.ts";
 import type { DashboardData } from "./render.ts";
 import type { Reservation } from "../domain/reservation.ts";
@@ -158,6 +158,23 @@ describe("予約ページ", () => {
 
     submit();
     expect(onAddReservation.mock.calls[0][0]).toMatchObject({ from: savings, to: bills });
+  });
+
+  it("口座を選ぶ欄に、一覧と同じ口座の色が付き、選び直すと変わる", () => {
+    open({ reservations: [reservation("a", { from: savings, to: bills })] });
+    const chosen = (): string[][] =>
+      ["from", "to"].map((name) =>
+        [...field(name).parentElement!.querySelectorAll(".dot")].map((dot) => dotColor(dot)),
+      );
+    const listed = [...root.querySelectorAll(".reservation-group .dot")].map((dot) =>
+      dotColor(dot),
+    );
+
+    expect(new Set(listed).size).toBe(2);
+    expect(chosen()).toStrictEqual([[listed[0]], [listed[1]]]);
+
+    write({ from: bills.id, to: "" });
+    expect(chosen()).toStrictEqual([[listed[1]], []]);
   });
 
   it("まだ予約したことがなければ、前に使った口座の欄を出さない", () => {

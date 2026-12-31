@@ -1,6 +1,6 @@
+import type { AccountPair, ReservationGroup } from "./domain/reservation.ts";
 import { buildPanel, buildPrimaryButton } from "./panel-style.ts";
 import type { PanelPalette } from "./panel-style.ts";
-import type { ReservationGroup } from "./domain/reservation.ts";
 import { combinedMemo } from "./domain/reservation.ts";
 
 /** 銀行の振替ページに重ねる、予約の一覧の見た目 */
@@ -11,6 +11,8 @@ export interface ReservationView {
   doc: Document;
   palette: PanelPalette;
   groups: ReservationGroup[];
+  /** いまの口座の一覧。並び順で口座の色を決める */
+  accounts: AccountPair["from"][];
   message: string;
   onFill: (group: ReservationGroup) => void;
   onLater: () => void;
@@ -31,6 +33,26 @@ function moveOf(group: ReservationGroup): string {
   return `${group.from.name} → ${group.to.name}`;
 }
 
+/** 口座の色の印。いまの一覧にない口座は、別の口座の色と取り違えないよう付けない */
+function accountDot({ doc, palette, accounts }: ReservationView, id: string): HTMLElement[] {
+  const index = accounts.findIndex((account) => account.id === id);
+  if (index === -1) {
+    return [];
+  }
+  const dot = doc.createElement("span");
+  dot.className = "dot";
+  dot.style.cssText =
+    "display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:3px;" +
+    `vertical-align:1px;background:${palette.accounts[index % palette.accounts.length]};`;
+  return [dot];
+}
+
+function moveLine(view: ReservationView, { from, to }: AccountPair): HTMLElement {
+  const line = textLine(view.doc, "", "overflow-wrap:anywhere;");
+  line.append(...accountDot(view, from.id), `${from.name} → `, ...accountDot(view, to.id), to.name);
+  return line;
+}
+
 /** 合算した件数とメモ。1件だけでメモもなければ空文字 */
 function detailOf(group: ReservationGroup): string {
   const count = group.reservations.length;
@@ -39,11 +61,12 @@ function detailOf(group: ReservationGroup): string {
     .join(" · ");
 }
 
-function moveText({ doc, palette }: ReservationView, group: ReservationGroup): HTMLElement {
+function moveText(view: ReservationView, group: ReservationGroup): HTMLElement {
+  const { doc, palette } = view;
   const text = doc.createElement("div");
   text.style.cssText = "flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;";
   text.append(
-    textLine(doc, moveOf(group), "overflow-wrap:anywhere;"),
+    moveLine(view, group),
     textLine(doc, yen(group.amount), "font-weight:700;font-size:16px;"),
   );
   const detail = detailOf(group);
