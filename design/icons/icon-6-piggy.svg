@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- かわいい候補3「こぶた貯金箱」: 背中の口へコインが入るところ。ぶたの形は16pxでも崩れにくい -->
+  <rect width="128" height="128" rx="32" fill="#c4ecff"/>
+  <path d="M24 70q-10-2-8-10q3-5 8 0" fill="none" stroke="#ff7fa1" stroke-width="4.5" stroke-linecap="round"/>
+  <rect x="36" y="92" width="13" height="18" rx="6" fill="#ff7fa1"/>
+  <rect x="70" y="92" width="13" height="18" rx="6" fill="#ff7fa1"/>
+  <path d="M40 50l4-20 16 14z" fill="#ff7fa1" stroke="#ff7fa1" stroke-width="6" stroke-linejoin="round"/>
+  <ellipse cx="62" cy="74" rx="41" ry="32" fill="#ff9fb8"/>
+  <ellipse cx="101" cy="76" rx="13" ry="11" fill="#ff7fa1"/>
+  <circle cx="97" cy="76" r="2.6" fill="#b8466c"/>
+  <circle cx="105" cy="76" r="2.6" fill="#b8466c"/>
+  <circle cx="82" cy="63" r="5.5" fill="#2a2a3a"/>
+  <circle cx="83.8" cy="61.2" r="1.8" fill="#fff"/>
+  <ellipse cx="78" cy="83" rx="6" ry="3.6" fill="#ff6f96"/>
+  <rect x="50" y="44" width="24" height="7" rx="3.5" fill="#b8466c"/>
+  <circle cx="62" cy="25" r="12" fill="#ffd34d" stroke="#e0a100" stroke-width="3"/>
+  <g fill="none" stroke="#a86d00" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M57 18l5 6 5-6"/><path d="M62 24v8"/><path d="M57.5 27.5h9"/></g>
+</svg>

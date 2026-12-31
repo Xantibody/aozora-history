@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- かわいい候補2「がま口」: お財布を顔のある、がま口にする。口金の玉が16pxでも目印になる -->
+  <rect width="128" height="128" rx="32" fill="#ffd66b"/>
+  <path d="M24 56H104C110 66 110 84 102 96C94 106 80 110 64 110C48 110 34 106 26 96C18 84 18 66 24 56Z" fill="#3b9be8"/>
+  <rect x="21" y="48" width="86" height="11" rx="5.5" fill="#e39a12"/>
+  <circle cx="57" cy="40" r="8" fill="#e39a12"/>
+  <circle cx="71" cy="40" r="8" fill="#e39a12"/>
+  <circle cx="54.5" cy="37.5" r="2.4" fill="#ffe7a8"/>
+  <circle cx="68.5" cy="37.5" r="2.4" fill="#ffe7a8"/>
+  <circle cx="51" cy="78" r="5.5" fill="#1f2d44"/>
+  <circle cx="77" cy="78" r="5.5" fill="#1f2d44"/>
+  <circle cx="52.8" cy="76.2" r="1.8" fill="#fff"/>
+  <circle cx="78.8" cy="76.2" r="1.8" fill="#fff"/>
+  <ellipse cx="41" cy="89" rx="7" ry="4.2" fill="#ff9fb5"/>
+  <ellipse cx="87" cy="89" rx="7" ry="4.2" fill="#ff9fb5"/>
+  <path d="M58 88q6 6 12 0" fill="none" stroke="#1f2d44" stroke-width="4" stroke-linecap="round"/>
+</svg>

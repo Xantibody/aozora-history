@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- 候補1「二段振替」: 2つの口座(白い帯)と、上から下へ移す矢印 -->
+  <rect width="128" height="128" rx="30" fill="#0b6bcb"/>
+  <rect x="20" y="28" width="64" height="24" rx="12" fill="#fff"/>
+  <rect x="44" y="76" width="64" height="24" rx="12" fill="#fff"/>
+  <path d="M88 40h6a12 12 0 0 1 12 12v12" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/>
+  <path d="M97 58l9 10 9-10" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

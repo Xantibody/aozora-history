@@ -37,4 +37,5 @@ await Promise.all([
   cp("manifest.firefox.json", "dist/manifest.json"),
   cp("src/dashboard/dashboard.html", "dist/dashboard.html"),
   cp("src/icon.svg", "dist/icon.svg"),
+  cp("src/icon-light.svg", "dist/icon-light.svg"),
 ]);

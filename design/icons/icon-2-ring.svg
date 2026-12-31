@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- 候補2「わけるリング」: 合計を口座ごとに分けた輪と¥(フォント非依存になるよう¥はパスで描く) -->
+  <rect width="128" height="128" rx="30" fill="#0f1b2d"/>
+  <g fill="none" stroke-width="18" transform="rotate(-90 64 64)">
+    <circle cx="64" cy="64" r="38" stroke="#56B4E9" stroke-dasharray="71.6 167.2"/>
+    <circle cx="64" cy="64" r="38" stroke="#3FC7A1" stroke-dasharray="71.6 167.2" stroke-dashoffset="-79.6"/>
+    <circle cx="64" cy="64" r="38" stroke="#E69F00" stroke-dasharray="71.6 167.2" stroke-dashoffset="-159.2"/>
+  </g>
+  <g fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M54 46l10 12 10-12"/>
+    <path d="M64 58v26"/>
+    <path d="M54 66h20"/>
+    <path d="M54 76h20"/>
+  </g>
+</svg>

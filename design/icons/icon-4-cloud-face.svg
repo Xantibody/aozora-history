@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- かわいい候補1「ふわ雲」: いまの雲を主役にし、ほっぺと小さな¥コインを添える -->
+  <rect width="128" height="128" rx="32" fill="#5bb4f0"/>
+  <g fill="#fff">
+    <circle cx="40" cy="76" r="22"/>
+    <circle cx="65" cy="58" r="29"/>
+    <circle cx="91" cy="76" r="21"/>
+    <rect x="18" y="68" width="94" height="34" rx="17"/>
+  </g>
+  <circle cx="53" cy="74" r="5.5" fill="#24324a"/>
+  <circle cx="78" cy="74" r="5.5" fill="#24324a"/>
+  <circle cx="54.8" cy="72.2" r="1.8" fill="#fff"/>
+  <circle cx="79.8" cy="72.2" r="1.8" fill="#fff"/>
+  <ellipse cx="43" cy="85" rx="7" ry="4.2" fill="#ffb3c4"/>
+  <ellipse cx="88" cy="85" rx="7" ry="4.2" fill="#ffb3c4"/>
+  <path d="M59.5 83q6 6 12 0" fill="none" stroke="#24324a" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="99" cy="33" r="14" fill="#ffd34d" stroke="#e0a100" stroke-width="3"/>
+  <g fill="none" stroke="#a86d00" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M93 25l6 7 6-7"/>
+    <path d="M99 32v10"/>
+    <path d="M94 35h10"/>
+  </g>
+</svg>
