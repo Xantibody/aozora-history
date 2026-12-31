@@ -3,11 +3,9 @@ import {
   BTN_SECONDARY,
   FINE_PRINT,
   INK,
-  INK_DECOR,
   INK_SOFT,
   INK_WEAK,
   MUTED,
-  accountDot,
   el,
   section,
 } from "./dom.ts";
@@ -15,37 +13,16 @@ import { formatShortDate, formatYen } from "./format.ts";
 import { reservableAccounts, reservationForm } from "./reservation-form.ts";
 import type { RenderContext } from "./context.ts";
 import type { ReservationGroup } from "../domain/reservation.ts";
-import { icon } from "./icons.ts";
+import { moveTitle } from "./move-title.ts";
 import { pendingGroups } from "../domain/reservation.ts";
 import { reservationIssues } from "./reservation-issues.ts";
 
 type Reservation = ReservationGroup["reservations"][number];
-type AccountRef = Reservation["from"];
 
 /** 移動するには出金口座と入金口座の2つが要る */
 const MIN_ACCOUNTS = 2;
 /** 済んだ予約は確かめ直すためだけに出す。振替そのものはログに残っている */
 const DONE_LIMIT = 20;
-const ARROW_ICON_SIZE = 13;
-
-function accountName(ctx: RenderContext, account: AccountRef): HTMLElement {
-  const name = el("span", "inline-flex min-w-0 items-center gap-1.5");
-  name.append(accountDot(ctx.colorOf(account.id)), el("span", "truncate", account.name));
-  return name;
-}
-
-function moveTitle(ctx: RenderContext, move: { from: AccountRef; to: AccountRef }): HTMLElement {
-  const title = el("div", `flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-sm ${INK}`);
-  const arrow = el("span", INK_DECOR);
-  arrow.append(icon("arrow-right", ARROW_ICON_SIZE));
-  title.append(
-    accountName(ctx, move.from),
-    arrow,
-    el("span", "sr-only", "から"),
-    accountName(ctx, move.to),
-  );
-  return title;
-}
 
 async function mark(
   ctx: RenderContext,

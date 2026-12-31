@@ -30,6 +30,9 @@ export interface ReservationInput extends TransferInput {
   memo: string;
 }
 
+/** 出金口座と入金口座の組。向きが逆なら別の組 */
+export type AccountPair = Pick<TransferInput, "from" | "to">;
+
 /** 出金口座と入金口座が同じ予約をまとめたもの。1回の振替で片づけられる */
 export interface ReservationGroup extends TransferInput {
   reservations: Reservation[];
@@ -58,12 +61,16 @@ export function sameMove(left: TransferInput, right: TransferInput): boolean {
   );
 }
 
+function pairKey({ from, to }: AccountPair): string {
+  return `${from.id}:${to.id}`;
+}
+
 /** 未実行の予約を、口座の組ごとに合算する。並びは最初に書いた順 */
 export function pendingGroups(reservations: Reservation[]): ReservationGroup[] {
   const groups = new Map<string, ReservationGroup>();
   for (const reservation of reservations) {
     if (reservation.state === "pending") {
-      const key = `${reservation.from.id}:${reservation.to.id}`;
+      const key = pairKey(reservation);
       const group = groups.get(key);
       groups.set(key, {
         from: reservation.from,
