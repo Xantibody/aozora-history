@@ -1,15 +1,17 @@
-import { RESERVATION_PANEL_ID, buildReservationPanel } from "./reservation-view.ts";
 import type {
+  AccountPair,
   Reservation,
   ReservationGroup,
   ReservationState,
   Settlement,
 } from "./domain/reservation.ts";
+import { RESERVATION_PANEL_ID, buildReservationPanel } from "./reservation-view.ts";
 import { fillTransferForm, findTransferForm } from "./domain/transfer-form.ts";
 import { findSettlement, pendingGroups, sameMove } from "./domain/reservation.ts";
 import { COMMENT_PANEL_ID } from "./comment-prompt.ts";
 import type { HistoryStore } from "./infrastructure/storage.ts";
 import type { TransferInput } from "./domain/parser.ts";
+import { latestSnapshot } from "./domain/ledger.ts";
 import { parseTransferForm } from "./domain/parser.ts";
 import { resolvePalette } from "./panel-style.ts";
 
@@ -38,6 +40,8 @@ interface PanelState {
   /** 「あとで」を押した。振替ページを開き直すまで出さない */
   dismissed: boolean;
   groups: ReservationGroup[];
+  /** いまの口座の一覧。口座の色を決めるために使う */
+  accounts: AccountPair["from"][];
   theme: string | null;
   /** フォームへ入力した予約。後から予約が増えて合計が変わっていても、これを済みにする */
   filled: ReservationGroup | null;
@@ -102,6 +106,7 @@ function draw(state: PanelState): void {
     doc,
     palette: resolvePalette(doc, state.theme),
     groups: state.groups,
+    accounts: state.accounts,
     message: state.message,
     onFill: (group) => {
       void fill(state, group);
@@ -116,11 +121,13 @@ function draw(state: PanelState): void {
 }
 
 async function refresh(state: PanelState): Promise<void> {
-  const [reservations, theme] = await Promise.all([
+  const [reservations, snapshots, theme] = await Promise.all([
     state.store.reservations.load(),
+    state.store.loadSnapshots(),
     state.store.loadTheme(),
   ]);
   state.groups = pendingGroups(reservations);
+  state.accounts = latestSnapshot(snapshots)?.accounts ?? [];
   state.theme = theme;
   state.redraw();
 }
@@ -202,6 +209,7 @@ function initialState(doc: Document, store: HistoryStore): PanelState {
     formOpen: false,
     dismissed: false,
     groups: [],
+    accounts: [],
     theme: null,
     filled: null,
     message: "",

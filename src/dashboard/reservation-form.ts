@@ -1,4 +1,14 @@
-import { BTN_PRIMARY, FINE_PRINT, INK, INK_SOFT, INPUT, WARNING, el, section } from "./dom.ts";
+import {
+  BTN_PRIMARY,
+  FINE_PRINT,
+  INK,
+  INK_SOFT,
+  INPUT,
+  WARNING,
+  accountDot,
+  el,
+  section,
+} from "./dom.ts";
 import type { RenderContext } from "./context.ts";
 import { SUGGESTIONS_ID } from "./comment-input.ts";
 import { formatYen } from "./format.ts";
@@ -36,7 +46,7 @@ function option(value: string, label: string): HTMLOptionElement {
 function accountSelect(ctx: RenderContext, key: "fromId" | "toId"): HTMLSelectElement {
   const select = document.createElement("select");
   select.name = key === "fromId" ? "reservation-from" : "reservation-to";
-  select.className = `${select.name} ${FIELD}`;
+  select.className = `${select.name} ${FIELD} pl-7`;
   select.append(
     option("", "選んでください"),
     ...reservableAccounts(ctx).map((account) =>
@@ -48,6 +58,20 @@ function accountSelect(ctx: RenderContext, key: "fromId" | "toId"): HTMLSelectEl
     ctx.state.reservationDraft[key] = select.value;
   });
   return select;
+}
+
+/** 選択肢には色の印を置けないので、選んでいる口座の色を欄の中に重ねる */
+function accountField(ctx: RenderContext, key: "fromId" | "toId"): HTMLElement {
+  const field = el("span", "relative flex min-w-0");
+  const select = accountSelect(ctx, key);
+  const mark = el("span", "pointer-events-none absolute inset-y-0 left-3 flex items-center");
+  const paint = (): void => {
+    mark.replaceChildren(...(select.value === "" ? [] : [accountDot(ctx.colorOf(select.value))]));
+  };
+  select.addEventListener("change", paint);
+  paint();
+  field.append(select, mark);
+  return field;
 }
 
 function draftInput(ctx: RenderContext, key: "amount" | "memo"): HTMLInputElement {
@@ -140,8 +164,8 @@ function formControls(ctx: RenderContext): HTMLFieldSetElement {
   controls.disabled = ctx.state.reservationSaving;
   const fields = el("div", "grid grid-cols-1 gap-3 sm:grid-cols-2");
   fields.append(
-    labeled("出金口座", accountSelect(ctx, "fromId")),
-    labeled("入金口座", accountSelect(ctx, "toId")),
+    labeled("出金口座", accountField(ctx, "fromId")),
+    labeled("入金口座", accountField(ctx, "toId")),
     labeled("金額（円）", amountInput(ctx)),
     labeled("メモ", memoInput(ctx)),
   );

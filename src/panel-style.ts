@@ -15,6 +15,8 @@ const PANEL_PALETTES = {
     accentText: "#fff",
     focusRing: "#0ea5e9", // sky-500
     danger: "#be123c", // rose-700
+    // 口座の色。ダッシュボード(dashboard/dom.ts)と同じ並び。ずれるとテストが落ちる
+    accounts: ["#0072B2", "#D55E00", "#009E73", "#AA5A87", "#5B5EA6", "#8C6D1F"],
   },
   dark: {
     surface: "#020617", // slate-950
@@ -26,6 +28,7 @@ const PANEL_PALETTES = {
     accentText: "#020617",
     focusRing: "#38bdf8",
     danger: "#fb7185", // rose-400
+    accounts: ["#56B4E9", "#E69F00", "#3FC7A1", "#CC79A7", "#9A9CE0", "#D9C55A"],
   },
 };
 
