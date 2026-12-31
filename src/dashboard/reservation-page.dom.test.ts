@@ -107,6 +107,34 @@ describe("予約ページ", () => {
     ]);
   });
 
+  it("前に使った口座の組を押すと、書きかけを残したまま両方の口座が決まる", () => {
+    const { onAddReservation } = open({
+      reservations: [reservation("a", { from: savings, to: bills, state: "done" })],
+    });
+    write({ amount: "5000", memo: "家賃" });
+
+    const pairs = [...root.querySelectorAll<HTMLButtonElement>("button.pick-pair")];
+    expect(pairs.map(({ textContent }) => textContent)).toStrictEqual(["02: 積立から03: 支払い箱"]);
+    pairs[0].click();
+
+    expect(["from", "to", "amount", "memo"].map((name) => field(name).value)).toStrictEqual([
+      savings.id,
+      bills.id,
+      "5000",
+      "家賃",
+    ]);
+    expect(onAddReservation).not.toHaveBeenCalled();
+
+    submit();
+    expect(onAddReservation.mock.calls[0][0]).toMatchObject({ from: savings, to: bills });
+  });
+
+  it("まだ予約したことがなければ、前に使った口座の欄を出さない", () => {
+    open();
+
+    expect(root.querySelector(".reservation-pairs")).toBeNull();
+  });
+
   it("全角の数字も金額として読む", () => {
     const { onAddReservation } = open();
 

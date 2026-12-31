@@ -5,6 +5,7 @@ import {
   findSettlement,
   mergeReservations,
   pendingGroups,
+  usedPairs,
 } from "./reservation.ts";
 import { describe, expect, it } from "vitest";
 import type { Reservation } from "./reservation.ts";
@@ -69,6 +70,62 @@ describe("pendingGroups", () => {
     expect(
       pendingGroups([reservation("a", { state: "done" }), reservation("b", { state: "deleted" })]),
     ).toStrictEqual([]);
+  });
+});
+
+describe("usedPairs", () => {
+  const accounts = [wallet, savings, bills];
+
+  it("予約がなければ、組もない", () => {
+    expect(usedPairs([], accounts)).toStrictEqual([]);
+  });
+
+  it("予約に使った口座の組を返す", () => {
+    expect(usedPairs([reservation("a")], accounts)).toStrictEqual([{ from: wallet, to: savings }]);
+  });
+
+  it("同じ組は1つにまとめ、使った順によらず口座の並びで返す", () => {
+    const pairs = usedPairs(
+      [
+        reservation("a", { from: savings, to: wallet }),
+        reservation("b", { to: bills, state: "done" }),
+        reservation("c"),
+        reservation("d", { from: savings, to: wallet }),
+      ],
+      accounts,
+    );
+
+    expect(pairs).toStrictEqual([
+      { from: wallet, to: savings },
+      { from: wallet, to: bills },
+      { from: savings, to: wallet },
+    ]);
+  });
+
+  it("削除した予約の組は、書き間違いかもしれないので出さない", () => {
+    expect(usedPairs([reservation("a", { state: "deleted" })], accounts)).toStrictEqual([]);
+  });
+
+  it("いまの一覧にない口座の組は出さず、口座の名前はいまのものにする", () => {
+    const renamed = { ...savings, name: "02: 旅行" };
+
+    expect(
+      usedPairs([reservation("a"), reservation("b", { to: bills })], [wallet, renamed]),
+    ).toStrictEqual([{ from: wallet, to: renamed }]);
+  });
+
+  it("多すぎるときは、最近使った6組に絞る", () => {
+    const many = ["0", "1", "2", "3", "4", "5", "6", "7"].map((id) => ({ id, name: id }));
+    const [source, ...targets] = many;
+    // 最初の組は古くに書いたきり、2つ目は古い予約のあとにもう一度使っている
+    const stored = targets.map((to, index) =>
+      reservation(to.id, { from: source, to, createdAt: index }),
+    );
+    const again = reservation("again", { from: source, to: targets[1], createdAt: 100 });
+
+    const kept = usedPairs([...stored, again], many).map(({ to }) => to.id);
+
+    expect(kept).toStrictEqual(["2", "3", "4", "5", "6", "7"]);
   });
 });
 

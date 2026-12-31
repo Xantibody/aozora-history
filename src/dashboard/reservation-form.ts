@@ -4,6 +4,7 @@ import { SUGGESTIONS_ID } from "./comment-input.ts";
 import { formatYen } from "./format.ts";
 import { parseYen } from "../domain/parser.ts";
 import { readMove } from "../domain/reservation-rules.ts";
+import { reservationPairs } from "./reservation-pairs.ts";
 
 /** 予約を書く欄。書きかけは再描画をまたいで残す */
 
@@ -140,7 +141,7 @@ function formControls(ctx: RenderContext): HTMLFieldSetElement {
     labeled("金額（円）", amountInput(ctx)),
     labeled("メモ", memoInput(ctx)),
   );
-  controls.append(fields, submitRow(ctx));
+  controls.append(...reservationPairs(ctx, reservableAccounts(ctx)), fields, submitRow(ctx));
   return controls;
 }
 

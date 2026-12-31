@@ -65,6 +65,31 @@ function pairKey({ from, to }: AccountPair): string {
   return `${from.id}:${to.id}`;
 }
 
+/** 一度きりの組がいつまでも残らないよう、最近使ったものに絞る */
+const USED_PAIR_LIMIT = 6;
+
+/**
+ * 予約に使ったことのある口座の組。口座の選び直しを省くために使う。
+ * 使った順に並べると予約のたびに位置が入れ替わるため、口座の並びで返す
+ */
+export function usedPairs(reservations: Reservation[], accounts: AccountRef[]): AccountPair[] {
+  const usedAt = new Map<string, number>();
+  for (const reservation of reservations) {
+    if (reservation.state !== "deleted") {
+      const key = pairKey(reservation);
+      usedAt.set(key, Math.max(usedAt.get(key) ?? 0, reservation.createdAt));
+    }
+  }
+  const lastUse = (pair: AccountPair): number => usedAt.get(pairKey(pair)) ?? 0;
+  const used = accounts
+    .flatMap((from) => accounts.map((to) => ({ from, to })))
+    .filter((pair) => usedAt.has(pairKey(pair)));
+  const recent = new Set(
+    used.toSorted((left, right) => lastUse(right) - lastUse(left)).slice(0, USED_PAIR_LIMIT),
+  );
+  return used.filter((pair) => recent.has(pair));
+}
+
 /** 未実行の予約を、口座の組ごとに合算する。並びは最初に書いた順 */
 export function pendingGroups(reservations: Reservation[]): ReservationGroup[] {
   const groups = new Map<string, ReservationGroup>();
