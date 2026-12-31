@@ -1,13 +1,17 @@
 import type { Reservation, ReservationInput, ReservationState } from "../domain/reservation.ts";
 import { changeState, createReservation, mergeReservations } from "../domain/reservation.ts";
 import type { StorageArea } from "./storage.ts";
+import { moveProblem } from "../domain/reservation-rules.ts";
 
 /** 移動の予約。端末間で同期するためLEDGER_KEYSに含める */
 export const RESERVATIONS_KEY = "transferReservations";
 
 type Change = (reservations: Reservation[]) => Reservation[];
 
-/** 移動の予約の読み書き。書き換えた操作は、書き換えた後の一覧を返す */
+/**
+ * 移動の予約の読み書き。書き換えた操作は、書き換えた後の一覧を返す。
+ * 画面で確かめ損ねても、決まりを外れた予約はここで断る
+ */
 export class ReservationStore {
   private readonly storage: StorageArea;
 
@@ -27,6 +31,10 @@ export class ReservationStore {
   }
 
   public add(input: ReservationInput): Promise<Reservation[]> {
+    const problem = moveProblem(input);
+    if (problem !== null) {
+      return Promise.reject(new Error(problem));
+    }
     const added = createReservation(input, { id: crypto.randomUUID(), at: this.now() });
     return this.update((reservations) => [...reservations, added]);
   }

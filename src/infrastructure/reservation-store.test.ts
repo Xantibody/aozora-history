@@ -37,6 +37,13 @@ describe("予約の保存", () => {
     store = new HistoryStore(storage).reservations;
   });
 
+  it("決まりを外れた予約は保存しない", async () => {
+    await expect(store!.add({ ...move, to: wallet })).rejects.toThrow("別の口座");
+    await expect(store!.add({ ...move, amount: 0 })).rejects.toThrow("1円以上");
+
+    await expect(store!.load()).resolves.toStrictEqual([]);
+  });
+
   it("続けて書き換えても、先の書き換えが消えない", async () => {
     await Promise.all([store!.add(move), store!.add({ ...move, amount: 3000 })]);
     const [first, second] = await store!.load();
