@@ -107,15 +107,46 @@ describe("予約ページ", () => {
     ]);
   });
 
+  it("開いたときから、最後に使った口座が入っている", () => {
+    open({
+      reservations: [
+        reservation("new", { from: savings, to: bills, state: "done", createdAt: 20 }),
+        reservation("old", { createdAt: 10 }),
+      ],
+    });
+
+    expect([field("from").value, field("to").value]).toStrictEqual([savings.id, bills.id]);
+  });
+
+  it("開いている間に他の端末の予約が届いても、入っている口座は変わらない", () => {
+    const shown = data({ reservations: [reservation("a", { createdAt: 10 })] });
+    const { redraw } = render(root, shown);
+    tabNamed("予約").click();
+
+    shown.reservations = [
+      ...shown.reservations,
+      reservation("b", { from: savings, to: bills, createdAt: 20 }),
+    ];
+    redraw();
+
+    expect([field("from").value, field("to").value]).toStrictEqual([wallet.id, savings.id]);
+  });
+
   it("前に使った口座の組を押すと、書きかけを残したまま両方の口座が決まる", () => {
     const { onAddReservation } = open({
-      reservations: [reservation("a", { from: savings, to: bills, state: "done" })],
+      reservations: [
+        reservation("a", { from: savings, to: bills, state: "done", createdAt: 10 }),
+        reservation("b", { createdAt: 20 }),
+      ],
     });
     write({ amount: "5000", memo: "家賃" });
 
     const pairs = [...root.querySelectorAll<HTMLButtonElement>("button.pick-pair")];
-    expect(pairs.map(({ textContent }) => textContent)).toStrictEqual(["02: 積立から03: 支払い箱"]);
-    pairs[0].click();
+    expect(pairs.map(({ textContent }) => textContent)).toStrictEqual([
+      "01: お財布から02: 積立",
+      "02: 積立から03: 支払い箱",
+    ]);
+    pairs[1].click();
 
     expect(["from", "to", "amount", "memo"].map((name) => field(name).value)).toStrictEqual([
       savings.id,

@@ -87,6 +87,14 @@ function pairsByLastUse(reservations: Reservation[], accounts: AccountRef[]): Ac
     .toSorted((left, right) => lastUse(right) - lastUse(left));
 }
 
+/** 最後に予約した口座の組。まだ予約したことがなければundefined */
+export function lastUsedPair(
+  reservations: Reservation[],
+  accounts: AccountRef[],
+): AccountPair | undefined {
+  return pairsByLastUse(reservations, accounts).at(0);
+}
+
 /**
  * 予約に使ったことのある口座の組。口座の選び直しを省くために使う。
  * 使った順に並べると予約のたびに位置が入れ替わるため、口座の並びで返す
