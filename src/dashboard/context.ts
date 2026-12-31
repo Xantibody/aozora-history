@@ -77,6 +77,8 @@ export interface UiState {
   reservationDraft: ReservationDraft;
   /** 予約できなかった理由。なければ空文字 */
   reservationError: string;
+  /** 予約を保存している間。二度押しで同じ予約を2件作らない */
+  reservationSaving: boolean;
   reservationDoneOpen: boolean;
 }
 
@@ -109,6 +111,7 @@ export function initialUiState(now: () => number = Date.now): UiState {
     appliedSearch: null,
     reservationDraft: { fromId: "", toId: "", amount: "", memo: "" },
     reservationError: "",
+    reservationSaving: false,
     reservationDoneOpen: false,
   };
   applyBounds(state);

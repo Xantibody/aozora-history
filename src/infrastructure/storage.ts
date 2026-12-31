@@ -261,14 +261,15 @@ export class HistoryStore {
   }
 
   public async replaceLedger(data: LedgerData): Promise<void> {
-    await this.storage.set({
+    // 予約の読み直しを待つと、その間に他の記録が書かれて消える。待たずに書く
+    const others = this.storage.set({
       [SNAPSHOTS_KEY]: data.snapshots,
       [TRANSFERS_KEY]: data.transfers,
       [STATEMENTS_KEY]: data.statements,
       [COMMENTS_KEY]: data.comments,
       [DELETIONS_KEY]: data.deletions,
-      [RESERVATIONS_KEY]: data.reservations,
     });
+    await Promise.all([others, this.reservations.merge(data.reservations)]);
   }
 
   public async loadLastCollectedAt(): Promise<number | null> {
