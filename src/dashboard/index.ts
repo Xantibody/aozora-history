@@ -83,6 +83,14 @@ function createHandlers(app: AppContext): DashboardHandlers {
     onRequestCollect: () => {
       void store.requestCollect();
     },
+
+    onAddReservation: async (input) => {
+      data.reservations = await store.reservations.add(input);
+    },
+
+    onMarkReservations: async (ids, state) => {
+      data.reservations = await store.reservations.mark(ids, state);
+    },
   };
 }
 
@@ -93,10 +101,13 @@ interface AppContext {
   redraw: () => void;
 }
 
-/** コメント入力中か。再描画するとフォーカスを奪ってしまう */
+/** 入力中か。再描画するとフォーカスを奪い、開いている選択肢も閉じてしまう */
 function isEditing(app: AppContext): boolean {
   const active = document.activeElement;
-  return active instanceof HTMLInputElement && app.root.contains(active);
+  return (
+    (active instanceof HTMLInputElement || active instanceof HTMLSelectElement) &&
+    app.root.contains(active)
+  );
 }
 
 async function refreshFromStorage(app: AppContext): Promise<void> {

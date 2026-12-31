@@ -15,9 +15,10 @@ export type {
 
 /**
  * 「ログ」は毎日開いて取引を読むページ、「残高」は週に数回、口座の配分と
- * 推移を見るページ。1画面に全部載せると情報量が多すぎるため役割で分けている
+ * 推移を見るページ、「予約」はこれから動かす移動を書き溜めるページ。
+ * 1画面に全部載せると情報量が多すぎるため役割で分けている
  */
-export type ViewTab = "log" | "balance";
+export type ViewTab = "log" | "balance" | "reserve";
 
 export type LogFilter = "all" | "transfer" | "in" | "out";
 type StatementFilter = "all" | "in" | "out";
@@ -32,6 +33,14 @@ export type SearchTier = typeof SAME_TIER | typeof NEAR_TIER | typeof SCALE_TIER
 export type AppliedSearch =
   | { kind: "text"; query: string }
   | { kind: "amount"; amount: number; tier: SearchTier };
+
+/** 書きかけの予約。同期や取り込みで描き直しても消えないよう、画面の状態として持つ */
+interface ReservationDraft {
+  fromId: string;
+  toId: string;
+  amount: string;
+  memo: string;
+}
 
 /** 再描画をまたいで保持するUI状態(選択中のタブ・期間・フィルタなど) */
 export interface UiState {
@@ -65,6 +74,10 @@ export interface UiState {
   searchTier: SearchTier;
   /** 適用済みの検索。nullなら未適用 */
   appliedSearch: AppliedSearch | null;
+  reservationDraft: ReservationDraft;
+  /** 予約できなかった理由。なければ空文字 */
+  reservationError: string;
+  reservationDoneOpen: boolean;
 }
 
 /**
@@ -94,6 +107,9 @@ export function initialUiState(now: () => number = Date.now): UiState {
     searchQuery: "",
     searchTier: NEAR_TIER,
     appliedSearch: null,
+    reservationDraft: { fromId: "", toId: "", amount: "", memo: "" },
+    reservationError: "",
+    reservationDoneOpen: false,
   };
   applyBounds(state);
   return state;

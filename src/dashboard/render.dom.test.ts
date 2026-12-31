@@ -269,12 +269,13 @@ describe("renderDashboard", () => {
       expect(root.querySelector(".log")).toBeNull();
     });
 
-    it("タブはログと残高の2つだけ", () => {
+    it("タブはログ・残高・予約の3つだけ", () => {
       render(root);
 
       expect([...root.querySelectorAll(".view-tab")].map((tab) => tab.textContent)).toStrictEqual([
         "ログ",
         "残高",
+        "予約",
       ]);
     });
 
@@ -2296,6 +2297,7 @@ describe("狭い幅 (スマホ)", () => {
     expect([...root.querySelectorAll(".bottom-tab")].map((tab) => tab.textContent)).toStrictEqual([
       "ログ",
       "残高",
+      "予約",
       "検索",
       "設定",
     ]);

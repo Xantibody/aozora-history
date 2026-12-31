@@ -1,6 +1,6 @@
 import { INK, INK_SOFT, SURFACE, el } from "./dom.ts";
+import type { RenderContext, ViewTab } from "./context.ts";
 import type { IconName } from "./icons.ts";
-import type { RenderContext } from "./context.ts";
 import { icon } from "./icons.ts";
 import { openSearch } from "./search-actions.ts";
 
@@ -17,7 +17,7 @@ const BAR =
   "pb-[env(safe-area-inset-bottom)] sm:hidden dark:border-[#1e2733]";
 
 interface TabDef {
-  key: "log" | "balance" | "search" | "settings";
+  key: ViewTab | "search" | "settings";
   label: string;
   name: IconName;
 }
@@ -25,6 +25,7 @@ interface TabDef {
 const TABS: TabDef[] = [
   { key: "log", label: "ログ", name: "list" },
   { key: "balance", label: "残高", name: "chart-line" },
+  { key: "reserve", label: "予約", name: "calendar-clock" },
   { key: "search", label: "検索", name: "search" },
   { key: "settings", label: "設定", name: "settings-2" },
 ];
