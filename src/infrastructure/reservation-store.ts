@@ -1,5 +1,5 @@
 import type { Reservation, ReservationInput, ReservationState } from "../domain/reservation.ts";
-import { changeState, createReservation } from "../domain/reservation.ts";
+import { changeState, createReservation, mergeReservations } from "../domain/reservation.ts";
 import type { StorageArea } from "./storage.ts";
 import { moveProblem } from "../domain/reservation-rules.ts";
 
@@ -41,6 +41,14 @@ export class ReservationStore {
 
   public mark(ids: string[], state: ReservationState): Promise<Reservation[]> {
     return this.update((reservations) => changeState(reservations, ids, { state, at: this.now() }));
+  }
+
+  /**
+   * 書き戻す台帳に載ってきた予約を、いまある予約と合わせて書く。
+   * 台帳を読んでから書き戻すまでに済みにした予約を、未実行に戻さない
+   */
+  public merge(incoming: Reservation[]): Promise<Reservation[]> {
+    return this.update((reservations) => mergeReservations(reservations, incoming));
   }
 
   /** 読んで書くまでの間に別の操作が挟まると、先に書いた方が消える。順に1つずつ行う */
