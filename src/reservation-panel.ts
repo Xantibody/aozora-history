@@ -125,12 +125,22 @@ async function refresh(state: PanelState): Promise<void> {
   state.redraw();
 }
 
+/** フォームが出た・消えたときに、前のフォームのことを忘れる */
+function switchForm(state: PanelState, open: boolean): void {
+  state.formOpen = open;
+  state.dismissed = false;
+  state.message = "";
+  clearTimeout(state.verifyTimer);
+  // 消えただけでは忘れない。完了の表示へ進むときに、フォームが外れるかもしれない
+  if (open) {
+    state.filled = null;
+  }
+}
+
 function handleMutation(state: PanelState): void {
   const open = findTransferForm(state.doc) !== null;
   if (open !== state.formOpen) {
-    state.formOpen = open;
-    state.dismissed = false;
-    state.message = "";
+    switchForm(state, open);
     void refresh(state);
     return;
   }
@@ -149,12 +159,21 @@ async function mark(state: PanelState, ids: string[], next: ReservationState): P
   await refresh(state);
 }
 
-/** 入力した予約どおりの振替ならその予約、手で入れた振替なら内容で探す */
+/**
+ * 入力した予約どおりの振替ならその予約、手で入れた振替なら内容で探す。
+ * 入力した後に別の画面で片づいていることがあるため、いまも未実行のものに限る
+ */
 async function settlementOf(state: PanelState, transfer: TransferInput): Promise<Settlement> {
-  if (state.filled !== null && sameMove(state.filled, transfer)) {
-    return { settled: state.filled.reservations, candidates: [] };
+  const { filled } = state;
+  const reservations = await state.store.reservations.load();
+  if (filled !== null && sameMove(filled, transfer)) {
+    const ids = new Set(idsOf(filled.reservations));
+    const settled = reservations.filter(({ id, state: now }) => now === "pending" && ids.has(id));
+    if (settled.length > 0) {
+      return { settled, candidates: [] };
+    }
   }
-  return findSettlement(await state.store.reservations.load(), transfer);
+  return findSettlement(reservations, transfer);
 }
 
 async function settle(state: PanelState, transfer: TransferInput): Promise<Settlement> {

@@ -303,6 +303,35 @@ describe("振替ページの予約パネル", () => {
       await expect(states()).resolves.toStrictEqual(["done", "done", "pending", "pending"]);
     });
 
+    it("入力した後に別の画面で片づいた予約は、いまある同じ内容の予約に譲る", async () => {
+      await pressFill();
+      const [first, second] = await store!.reservations.load();
+      await store!.reservations.mark([first.id, second.id], "deleted");
+      await store!.reservations.add({ from: wallet, to: savings, amount: 8000, memo: "新しい" });
+
+      await execute();
+
+      await expect(states()).resolves.toStrictEqual(["deleted", "deleted", "pending", "done"]);
+      expect(prompt()!.textContent).toContain("予約1件を済みにしました");
+      expect(prompt()!.querySelector("input")!.value).toBe("新しい");
+    });
+
+    it("入力したまま離れた振替ページを開き直したら、前の入力は覚えておかない", async () => {
+      await pressFill();
+      document.body.innerHTML = "";
+      await vi.runAllTimersAsync();
+      await store!.reservations.add({ from: wallet, to: savings, amount: 1000, memo: "" });
+      await openForm();
+
+      // いまの合計は9,000円。8,000円は前に入力した額と同じだが、手で入れたもの
+      document.querySelector<HTMLSelectElement>("select.to")!.value = savings.id;
+      document.querySelector<HTMLInputElement>("input.input-amount")!.value = "8000";
+      await execute();
+
+      await expect(states()).resolves.toStrictEqual(["pending", "pending", "pending", "pending"]);
+      expect(choices()).toHaveLength(3);
+    });
+
     it("金額を直して実行したら、勝手には済みにせず、同じ口座の予約から選んでもらう", async () => {
       await executeAmount("4999");
 
