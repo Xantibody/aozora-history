@@ -1,0 +1,70 @@
+/**
+ * 銀行サイトの上に重ねるパネルの見た目。
+ *
+ * ダッシュボードと同じ視覚言語(slate/skyのデザイントークン)。銀行サイトには
+ * TailwindがなくCSSにも影響されたくないため、HEX値をすべてインラインで当てる
+ */
+const PANEL_PALETTES = {
+  light: {
+    surface: "#fff",
+    border: "#e2e8f0", // slate-200
+    text: "#0f172a", // slate-900
+    subtle: "#64748b", // slate-500
+    inputBorder: "#cbd5e1", // slate-300
+    accent: "#0284c7", // sky-600
+    accentText: "#fff",
+    focusRing: "#0ea5e9", // sky-500
+    danger: "#be123c", // rose-700
+  },
+  dark: {
+    surface: "#020617", // slate-950
+    border: "#1e293b", // slate-800
+    text: "#f1f5f9", // slate-100
+    subtle: "#94a3b8", // slate-400
+    inputBorder: "#475569", // slate-600
+    accent: "#38bdf8", // sky-400
+    accentText: "#020617",
+    focusRing: "#38bdf8",
+    danger: "#fb7185", // rose-400
+  },
+};
+
+export type PanelPalette = typeof PANEL_PALETTES.light;
+
+/**
+ * 明暗を固定している人にはその通りに描く。「システムに合わせる」(既定)と
+ * 未設定・知らない値のときだけOSの設定を見る
+ */
+export function resolvePalette(doc: Document, theme: string | null): PanelPalette {
+  if (theme === "light" || theme === "dark") {
+    return PANEL_PALETTES[theme];
+  }
+  const dark = doc.defaultView?.matchMedia?.("(prefers-color-scheme: dark)").matches === true;
+  return dark ? PANEL_PALETTES.dark : PANEL_PALETTES.light;
+}
+
+export function buildPanel(doc: Document, id: string, palette: PanelPalette): HTMLDivElement {
+  const panel = doc.createElement("div");
+  panel.id = id;
+  panel.style.cssText =
+    "position:fixed;right:16px;bottom:16px;z-index:2147483647;display:flex;flex-direction:column;gap:10px;" +
+    `width:min(360px,calc(100vw - 32px));box-sizing:border-box;background:${palette.surface};color:${palette.text};` +
+    `border:1px solid ${palette.border};border-radius:14px;padding:12px 14px;` +
+    "box-shadow:0 4px 24px rgba(15,23,42,.18);font:14px -apple-system,BlinkMacSystemFont,'Segoe UI','Hiragino Sans','Noto Sans JP',system-ui,sans-serif;";
+  return panel;
+}
+
+/** パネルの主な操作のボタン */
+export function buildPrimaryButton(
+  doc: Document,
+  label: string,
+  palette: PanelPalette,
+): HTMLButtonElement {
+  const button = doc.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.style.cssText =
+    `font:inherit;font-weight:600;background:${palette.accent};color:${palette.accentText};` +
+    "border:none;border-radius:8px;padding:8px 16px;min-height:40px;cursor:pointer;flex-shrink:0;";
+  return button;
+}

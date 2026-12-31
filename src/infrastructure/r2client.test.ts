@@ -17,6 +17,7 @@ const emptyLedger: LedgerData = {
   statements: [],
   comments: {},
   deletions: {},
+  reservations: [],
 };
 
 const remoteLedger: LedgerData = {
@@ -27,6 +28,7 @@ const remoteLedger: LedgerData = {
   statements: [],
   comments: { "transfer:1": { text: "リモート", updatedAt: 0 } },
   deletions: {},
+  reservations: [],
 };
 
 interface Request {

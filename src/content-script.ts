@@ -1,4 +1,6 @@
 import type { HistoryStore } from "./infrastructure/storage.ts";
+import type { TransferTracker } from "./transfer-tracker.ts";
+import { createReservationPanel } from "./reservation-panel.ts";
 import { createTransferTracker } from "./transfer-tracker.ts";
 import { parseAccountsPage } from "./domain/parser.ts";
 
@@ -87,6 +89,27 @@ function createApiCollector(doc: Document, collect: Collect): ApiCollector {
   };
 }
 
+/** 振替の記録と、予約の入力。成立した振替が予約を済みにするため、対で作る */
+function createTransferWatch(
+  doc: Document,
+  store: HistoryStore,
+  now: () => number,
+): Pick<TransferTracker, "handleClick" | "cancel"> & { handleMutation: () => void } {
+  const reservations = createReservationPanel(doc, store);
+  const tracker = createTransferTracker(doc, store, { now, settle: reservations.settle });
+  return {
+    handleClick: tracker.handleClick,
+    handleMutation: (): void => {
+      tracker.commitOnCompletion();
+      reservations.handleMutation();
+    },
+    cancel: (): void => {
+      tracker.cancel();
+      reservations.cancel();
+    },
+  };
+}
+
 export interface ContentScriptOptions {
   now: () => number;
   /** 銀行APIからの取り込み。省略すると取りに行かない(テスト用) */
@@ -100,21 +123,22 @@ export function setupContentScript(
 ): () => void {
   const { now, collect = (): Promise<void> => Promise.resolve() } = options;
   const snapshots = createSnapshotScheduler(doc, store, now);
-  const transfers = createTransferTracker(doc, store, now);
+  const transfers = createTransferWatch(doc, store, now);
   const collector = createApiCollector(doc, collect);
   const onClick = (event: Event): void => {
     if (event.target instanceof Element) {
       transfers.handleClick(event.target);
     }
   };
-  const observer = observeDom(doc, () => {
+  const onMutation = (): void => {
     snapshots.schedule();
-    transfers.commitOnCompletion();
+    transfers.handleMutation();
     collector.collectOnNavigation();
-  });
+  };
+  const observer = observeDom(doc, onMutation);
   doc.addEventListener("click", onClick, true);
-  snapshots.schedule();
-  collector.collectOnNavigation();
+  // 開いた時点ですでに描かれているものは、変化としては届かない
+  onMutation();
   return (): void => {
     observer.disconnect();
     doc.removeEventListener("click", onClick, true);

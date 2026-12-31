@@ -3,6 +3,7 @@
 // getComputedStyle を呼ぶ関数はあるが、呼ぶのはブラウザ側のテストだけ。
 import type { BalanceSnapshot, TransferRecord } from "../domain/ledger.ts";
 import type { DashboardData, DashboardHandlers, ThemePreference } from "./render.ts";
+import type { Mock } from "vitest";
 import type { StatementEntry } from "../domain/statement.ts";
 import type { SyncConfig } from "../infrastructure/r2client.ts";
 import { renderDashboard } from "./render.ts";
@@ -162,6 +163,7 @@ export function data(overrides: Partial<DashboardData> = {}): DashboardData {
     tranMapping: null,
     comments: {},
     deletions: {},
+    reservations: [],
     syncConfig: null,
     lastSyncedAt: null,
     syncFailure: null,
@@ -173,7 +175,12 @@ export function data(overrides: Partial<DashboardData> = {}): DashboardData {
   };
 }
 
-type RenderResult = DashboardHandlers & { redraw: () => void };
+/** 呼ばれ方まで確かめる操作だけ、モックとしての型を残す */
+type RenderResult = DashboardHandlers & {
+  redraw: () => void;
+  onAddReservation: Mock<DashboardHandlers["onAddReservation"]>;
+  onMarkReservations: Mock<DashboardHandlers["onMarkReservations"]>;
+};
 
 /**
  * 記録は2026年7月に置いてあるので、既定の「いま」も同じ月に固定する。
@@ -193,6 +200,8 @@ export function render(root: HTMLElement, dashboardData = data(), now = defaultN
     onToggleDebug: vi.fn<(enabled: boolean) => void>(),
     onChangeTheme: vi.fn<(preference: ThemePreference) => void>(),
     onRequestCollect: vi.fn<() => void>(),
+    onAddReservation: vi.fn<DashboardHandlers["onAddReservation"]>(() => Promise.resolve()),
+    onMarkReservations: vi.fn<DashboardHandlers["onMarkReservations"]>(() => Promise.resolve()),
   };
   const redraw = renderDashboard(root, dashboardData, { handlers, now });
   return { ...handlers, redraw };

@@ -269,12 +269,13 @@ describe("renderDashboard", () => {
       expect(root.querySelector(".log")).toBeNull();
     });
 
-    it("タブはログと残高の2つだけ", () => {
+    it("タブはログ・残高・予約の3つだけ", () => {
       render(root);
 
       expect([...root.querySelectorAll(".view-tab")].map((tab) => tab.textContent)).toStrictEqual([
         "ログ",
         "残高",
+        "予約",
       ]);
     });
 
@@ -1658,7 +1659,14 @@ describe("renderDashboard", () => {
       const prefix = "data:application/json;charset=utf-8,";
       expect(link.href.startsWith(prefix)).toBe(true);
       const json = JSON.parse(decodeURIComponent(link.href.slice(prefix.length)));
-      expect(json).toStrictEqual({ snapshots, transfers, statements: [], comments, deletions });
+      expect(json).toStrictEqual({
+        snapshots,
+        transfers,
+        statements: [],
+        comments,
+        deletions,
+        reservations: [],
+      });
     });
 
     it("CSVエクスポートリンクが振替履歴とコメントを含む", () => {
@@ -2289,6 +2297,7 @@ describe("狭い幅 (スマホ)", () => {
     expect([...root.querySelectorAll(".bottom-tab")].map((tab) => tab.textContent)).toStrictEqual([
       "ログ",
       "残高",
+      "予約",
       "検索",
       "設定",
     ]);

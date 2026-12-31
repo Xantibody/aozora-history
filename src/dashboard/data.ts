@@ -1,4 +1,5 @@
 import type { BalanceSnapshot, TransferRecord } from "../domain/ledger.ts";
+import type { Reservation, ReservationInput, ReservationState } from "../domain/reservation.ts";
 import type { AutoTransferSetting } from "../domain/auto-transfer.ts";
 import type { CollectReport } from "../domain/diagnostics.ts";
 import type { Comments } from "../domain/comments.ts";
@@ -28,6 +29,8 @@ export interface DashboardData {
   tranMapping: TranMapping | null;
   comments: Comments;
   deletions: Record<string, number>;
+  /** 移動の予約。済んだもの・削除したものも含む */
+  reservations: Reservation[];
   syncConfig: SyncConfig | null;
   lastSyncedAt: number | null;
   /** 最後の同期の失敗。その後に同期できていればnull */
@@ -58,6 +61,8 @@ export interface DashboardHandlers {
   onChangeTheme: (preference: ThemePreference) => void;
   /** 次に銀行サイトを開いたときの取り込みを、間隔を待たずに走らせる */
   onRequestCollect: () => void;
+  onAddReservation: (input: ReservationInput) => Promise<void>;
+  onMarkReservations: (ids: string[], state: ReservationState) => Promise<void>;
 }
 
 export interface DashboardOptions {

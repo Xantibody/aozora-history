@@ -146,6 +146,7 @@ function periodLabel(state: UiState): string {
 const TABS: { key: ViewTab; label: string }[] = [
   { key: "log", label: "ログ" },
   { key: "balance", label: "残高" },
+  { key: "reserve", label: "予約" },
 ];
 
 const TAB_BASE =
@@ -226,7 +227,8 @@ function headerTitle(ctx: RenderContext, latest: number | null): HTMLElement {
     "flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 sm:w-auto sm:flex-nowrap",
   );
   left.append(el("h1", `shrink-0 text-[15px] font-bold ${INK}`, "つかいわけ口座"));
-  if (latest !== null) {
+  // 予約は月で絞らない。効かない操作は出さない
+  if (latest !== null && ctx.state.activeTab !== "reserve") {
     left.append(monthNav(ctx));
   }
   return left;
@@ -258,6 +260,14 @@ function noRecordsBody(ctx: RenderContext): HTMLElement[] {
   return primaryStatements(ctx.data.statements).length > 0 ? [spacer, viewTabs(ctx)] : [spacer];
 }
 
+/** 2段目に出す、ページごとの残高。予約のページは書く欄の口座に残高を添えるので出さない */
+function pageSummary(ctx: RenderContext): HTMLElement {
+  if (ctx.state.activeTab === "reserve") {
+    return el("div", "pb-3");
+  }
+  return ctx.state.activeTab === "log" ? accountStrip(ctx) : totalSummary(ctx);
+}
+
 /**
  * ヘッダー。1段目にタイトル・月ナビ・鮮度・設定、2段目にページごとの残高、
  * 3段目にタブ。月ナビを独立した段にしていたのをやめ、4段積みを解消している
@@ -275,9 +285,6 @@ export function header(ctx: RenderContext): HTMLElement {
     inner.append(...noRecordsBody(ctx));
     return node;
   }
-  inner.append(
-    ctx.state.activeTab === "log" ? accountStrip(ctx) : totalSummary(ctx),
-    viewTabs(ctx),
-  );
+  inner.append(pageSummary(ctx), viewTabs(ctx));
   return node;
 }

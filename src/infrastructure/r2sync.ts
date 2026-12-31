@@ -6,6 +6,15 @@ import { describePrecondition } from "./r2client.ts";
 import { mergeLedgers } from "../domain/merge.ts";
 import { sha256Hex } from "./sigv4.ts";
 
+/**
+ * 台帳に載せる記録の種類の世代。種類を足したら上げる。
+ *
+ * 古い版の拡張は、知らない種類の記録をR2から読んでも捨てて「同期済み」と覚える。
+ * その版を条件に書くと、R2にしかない記録(他端末の予約など)を消してしまうため、
+ * 世代の違う覚えは使わずに読み直す
+ */
+const LEDGER_FORMAT = 2;
+
 /** 最後に同期したR2の版と、そのときの台帳の内容 */
 export interface SyncedVersion {
   /** 同期先。設定が変わったら別の版として扱う */
@@ -13,6 +22,8 @@ export interface SyncedVersion {
   etag: string;
   /** 台帳のJSONのSHA-256 */
   digest: string;
+  /** 同期した拡張が知っていた記録の種類。世代を持たない版が覚えたものには無い */
+  format?: number;
 }
 
 // AIDEV-NOTE: 順序まで含めた文字列比較。マージは並びを揃えるので同じ内容なら一致し、
@@ -55,7 +66,9 @@ async function finishSync(
   { data, etag }: RemoteLedger,
 ): Promise<void> {
   await store.syncStatus.markSynced(
-    etag === null ? null : { target: client.target, etag, digest: await digestOf(data) },
+    etag === null
+      ? null
+      : { target: client.target, etag, digest: await digestOf(data), format: LEDGER_FORMAT },
   );
 }
 
@@ -146,8 +159,8 @@ async function pushOverVersion(
 export async function pushToR2(store: HistoryStore, client: R2Client): Promise<LedgerData> {
   try {
     const version = await store.syncStatus.loadSyncedVersion();
-    const pushed =
-      version?.target === client.target ? await pushOverVersion(store, client, version) : null;
+    const known = version?.target === client.target && version.format === LEDGER_FORMAT;
+    const pushed = known ? await pushOverVersion(store, client, version) : null;
     return pushed ?? (await syncAttempt(store, client, []));
   } catch (error) {
     await keepFailure(store, error);

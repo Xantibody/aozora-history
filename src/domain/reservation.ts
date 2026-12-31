@@ -1,0 +1,139 @@
+import type { AccountRef, TransferInput } from "./parser.ts";
+
+/**
+ * これから動かすつもりの、つかいわけ口座間の移動。
+ *
+ * 思いついたときに書き溜めておき、銀行サイトを開いたときにまとめて片づける。
+ * 片づける間隔(週に一度など)は人によるため予約には持たせず、済んだかどうか
+ * だけを状態として持つ
+ */
+
+/**
+ * deleted は削除の記録(tombstone)。消してしまうと、同期で他端末に残る
+ * 予約が復活し、済んだはずの移動をもう一度勧めてしまう
+ */
+export type ReservationState = "pending" | "done" | "deleted";
+
+export interface Reservation {
+  id: string;
+  from: AccountRef;
+  to: AccountRef;
+  amount: number;
+  memo: string;
+  state: ReservationState;
+  createdAt: number;
+  /** 状態を最後に変えた時刻。端末間では新しい方を採る */
+  updatedAt: number;
+}
+
+export interface ReservationInput extends TransferInput {
+  memo: string;
+}
+
+/** 出金口座と入金口座が同じ予約をまとめたもの。1回の振替で片づけられる */
+export interface ReservationGroup extends TransferInput {
+  reservations: Reservation[];
+}
+
+export function createReservation(
+  input: ReservationInput,
+  { id, at }: { id: string; at: number },
+): Reservation {
+  // 同期は内容をJSONの文字列で比べるため、並びは読み込み(serialization)と揃える
+  return {
+    id,
+    from: { id: input.from.id, name: input.from.name },
+    to: { id: input.to.id, name: input.to.name },
+    amount: input.amount,
+    memo: input.memo.trim(),
+    state: "pending",
+    createdAt: at,
+    updatedAt: at,
+  };
+}
+
+export function sameMove(left: TransferInput, right: TransferInput): boolean {
+  return (
+    left.from.id === right.from.id && left.to.id === right.to.id && left.amount === right.amount
+  );
+}
+
+/** 未実行の予約を、口座の組ごとに合算する。並びは最初に書いた順 */
+export function pendingGroups(reservations: Reservation[]): ReservationGroup[] {
+  const groups = new Map<string, ReservationGroup>();
+  for (const reservation of reservations) {
+    if (reservation.state === "pending") {
+      const key = `${reservation.from.id}:${reservation.to.id}`;
+      const group = groups.get(key);
+      groups.set(key, {
+        from: reservation.from,
+        to: reservation.to,
+        amount: (group?.amount ?? 0) + reservation.amount,
+        reservations: [...(group?.reservations ?? []), reservation],
+      });
+    }
+  }
+  return [...groups.values()];
+}
+
+/**
+ * 成立した振替が片づけた予約。口座の組の合計と同じ額ならその組のすべて、
+ * そうでなければ同じ内容の予約1件(いちばん古いもの)とみなす。
+ * 額が合わなければ推測せず、未実行のまま残す
+ */
+export function matchReservations(
+  reservations: Reservation[],
+  transfer: TransferInput,
+): Reservation[] {
+  const groups = pendingGroups(reservations);
+  const whole = groups.find((group) => sameMove(group, transfer));
+  if (whole !== undefined) {
+    return whole.reservations;
+  }
+  const single = groups
+    .flatMap((group) => group.reservations)
+    .find((reservation) => sameMove(reservation, transfer));
+  return single === undefined ? [] : [single];
+}
+
+/** 片づけた予約のメモを、1件の振替に付けるメモにまとめる */
+export function combinedMemo(reservations: Reservation[]): string {
+  const memos = reservations.map(({ memo }) => memo).filter((memo) => memo !== "");
+  return [...new Set(memos)].join("、");
+}
+
+/**
+ * 予約の状態を変える。削除した予約は動かさない。
+ *
+ * 時刻は必ず前より進める。端末の時計が遅れていると、済みにした記録が
+ * 他端末の古い「未実行」に負け、済んだ移動をもう一度勧めてしまう
+ */
+export function changeState(
+  reservations: Reservation[],
+  ids: string[],
+  { state, at }: { state: ReservationState; at: number },
+): Reservation[] {
+  const targets = new Set(ids);
+  return reservations.map((reservation) =>
+    targets.has(reservation.id) && reservation.state !== "deleted"
+      ? { ...reservation, state, updatedAt: Math.max(at, reservation.updatedAt + 1) }
+      : reservation,
+  );
+}
+
+function compareCreated(left: Reservation, right: Reservation): number {
+  // 同じ時刻の予約も端末によらず同じ並びにする(並びが違うと同期が書き合いになる)
+  return left.createdAt - right.createdAt || (left.id < right.id ? -1 : 1);
+}
+
+/** 端末間のマージ。予約は和集合、状態は変えた時刻の新しい方(同時刻はローカル優先) */
+export function mergeReservations(local: Reservation[], remote: Reservation[]): Reservation[] {
+  const byId = new Map(remote.map((reservation) => [reservation.id, reservation]));
+  for (const reservation of local) {
+    const other = byId.get(reservation.id);
+    if (other === undefined || other.updatedAt <= reservation.updatedAt) {
+      byId.set(reservation.id, reservation);
+    }
+  }
+  return [...byId.values()].toSorted(compareCreated);
+}
