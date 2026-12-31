@@ -100,17 +100,22 @@ async function save(ctx: RenderContext, input: ReservationInput): Promise<string
   return "";
 }
 
+/** 保存を待つ間に押せると同じ予約が増え、書けると終わったときに消えてしまう。欄ごと止める */
+function lock(ctx: RenderContext, saving: boolean): void {
+  ctx.state.reservationSaving = saving;
+  ctx.draw();
+}
+
 async function submit(ctx: RenderContext): Promise<void> {
-  const { state } = ctx;
-  // 保存が終わるまで書きかけは変わらない。もう一度読むと、同じ予約が増えてしまう
-  if (state.reservationSaving) {
+  const input = readDraft(ctx);
+  if (typeof input === "string") {
+    ctx.state.reservationError = input;
+    ctx.draw();
     return;
   }
-  const input = readDraft(ctx);
-  state.reservationSaving = true;
-  state.reservationError = typeof input === "string" ? input : await save(ctx, input);
-  state.reservationSaving = false;
-  ctx.draw();
+  lock(ctx, true);
+  ctx.state.reservationError = await save(ctx, input);
+  lock(ctx, false);
 }
 
 function submitRow(ctx: RenderContext): HTMLElement {
@@ -123,9 +128,11 @@ function submitRow(ctx: RenderContext): HTMLElement {
   return row;
 }
 
-export function reservationForm(ctx: RenderContext): HTMLElement {
-  const node = section("reservation-new", "移動を予約する");
-  const form = el("form", "reservation-form");
+/** 書く欄とボタン。まとめて止められるよう、1つのfieldsetに入れる */
+function formControls(ctx: RenderContext): HTMLFieldSetElement {
+  const controls = document.createElement("fieldset");
+  controls.className = "min-w-0";
+  controls.disabled = ctx.state.reservationSaving;
   const fields = el("div", "grid grid-cols-1 gap-3 sm:grid-cols-2");
   fields.append(
     labeled("出金口座", accountSelect(ctx, "fromId")),
@@ -133,7 +140,14 @@ export function reservationForm(ctx: RenderContext): HTMLElement {
     labeled("金額（円）", amountInput(ctx)),
     labeled("メモ", memoInput(ctx)),
   );
-  form.append(fields, submitRow(ctx));
+  controls.append(fields, submitRow(ctx));
+  return controls;
+}
+
+export function reservationForm(ctx: RenderContext): HTMLElement {
+  const node = section("reservation-new", "移動を予約する");
+  const form = el("form", "reservation-form");
+  form.append(formControls(ctx));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     void submit(ctx);
