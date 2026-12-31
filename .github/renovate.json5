@@ -1,33 +1,10 @@
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
-
-  // Mend の App は All repositories でインストールすると silent (dryRun=lookup) で
-  // 起動し、PR も dependency dashboard も作らない。ここで明示的に打ち消す
-  mode: "full",
-
-  extends: [
-    "config:recommended",
-    // コミットの体裁はこのリポジトリの履歴に合わせる (chore(deps): ...)
-    ":semanticCommits",
-    ":semanticCommitTypeAll(chore)",
-  ],
-
-  timezone: "Asia/Tokyo",
-
-  // 更新の到着を週1回に寄せる。都度PRが飛ぶと、CIの空き時間より
-  // 「またRenovateか」で無視する癖のほうが先に育つ
-  schedule: ["before 9am on monday"],
-  prConcurrentLimit: 3,
-
-  // flake.lockのnixpkgsがnode・pnpm・oxfmt/oxlint・typescript-go・
-  // playwright-driverを一度に動かす。npmの更新と混ぜず、単独のPRで見る
-  nix: {
-    enabled: true,
-  },
+  extends: ["github>Xantibody/renovate-config"],
 
   lockFileMaintenance: {
     enabled: true,
-    schedule: ["before 9am on the first day of the month"],
+    schedule: ["* * 1 * *"],
   },
 
   packageRules: [
@@ -48,13 +25,6 @@
       // CLIとviteプラグインは同じtailwindの版を見る
       matchPackageNames: ["tailwindcss", "@tailwindcss/**"],
       groupName: "tailwindcss",
-    },
-    {
-      // actionはmajorだけ個別に見れば足りる。v4→v5のような書き換えが要る変更と、
-      // タグの付け替えだけの変更を、同じ粒度で読む必要はない
-      matchManagers: ["github-actions"],
-      matchUpdateTypes: ["minor", "patch"],
-      groupName: "github-actions",
     },
   ],
 }
