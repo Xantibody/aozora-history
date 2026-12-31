@@ -1,4 +1,4 @@
-import { buildPanel, buildPrimaryButton, resolvePalette } from "./panel-style.ts";
+import { buildPanel, buildPrimaryButton, holdButtons, resolvePalette } from "./panel-style.ts";
 import type { HistoryStore } from "./infrastructure/storage.ts";
 import type { PanelPalette } from "./panel-style.ts";
 import type { ReservationPanel } from "./reservation-panel.ts";
@@ -65,7 +65,7 @@ function buildSaveButton(context: PromptContext): HTMLButtonElement {
   const save = buildPrimaryButton(context.doc, "保存", context.palette);
   save.className = "save";
   save.addEventListener("click", () => {
-    void saveComment(context);
+    void holdButtons(context.panel, () => saveComment(context));
   });
   return save;
 }
@@ -184,7 +184,7 @@ function buildUndoButton(context: PromptContext): HTMLButtonElement {
     `font:inherit;font-size:13px;background:transparent;color:${context.palette.danger};` +
     "border:none;border-radius:8px;padding:6px 0;min-height:36px;cursor:pointer;align-self:flex-start;";
   undo.addEventListener("click", () => {
-    void undoRecord(context);
+    void holdButtons(context.panel, () => undoRecord(context));
   });
   return undo;
 }
@@ -199,10 +199,11 @@ async function followMemo(context: PromptContext, before: string, after: string)
 }
 
 function buildPicker(context: PromptContext): HTMLElement[] {
-  const { doc, palette, reservations, settledIds } = context;
+  const { doc, palette, panel, reservations, settledIds } = context;
   return buildSettledPicker({
     doc,
     palette,
+    panel,
     candidates: reservations.candidates,
     settledIds,
     mark: reservations.mark,

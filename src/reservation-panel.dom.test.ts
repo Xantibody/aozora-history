@@ -397,6 +397,23 @@ describe("振替ページの予約パネル", () => {
       await expect(states()).resolves.toStrictEqual(["pending", "done", "pending"]);
     });
 
+    it("予約を選んだ直後に取り消しても、記録のない予約だけが済みで残らない", async () => {
+      vi.spyOn(globalThis, "confirm").mockReturnValue(true);
+      await executeAmount("4999");
+
+      choices()[0].click();
+      document.querySelector<HTMLButtonElement>(`${COMMENT_PANEL} button.undo`)!.click();
+      await vi.runAllTimersAsync();
+      // 選んだことの保存が終わるまで、取り消しは受け付けない
+      await expect(store!.loadTransfers()).resolves.toHaveLength(1);
+      await expect(states()).resolves.toStrictEqual(["done", "pending", "pending"]);
+
+      document.querySelector<HTMLButtonElement>(`${COMMENT_PANEL} button.undo`)!.click();
+      await vi.runAllTimersAsync();
+      await expect(store!.loadTransfers()).resolves.toStrictEqual([]);
+      await expect(states()).resolves.toStrictEqual(["pending", "pending", "pending"]);
+    });
+
     it("同じ口座の予約がない振替では、予約のことを尋ねない", async () => {
       document.querySelector<HTMLSelectElement>("select.from")!.value = savings.id;
       document.querySelector<HTMLSelectElement>("select.to")!.value = bills.id;

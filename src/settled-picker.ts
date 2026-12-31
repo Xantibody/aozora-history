@@ -2,6 +2,7 @@ import type { PanelPalette } from "./panel-style.ts";
 import type { Reservation } from "./domain/reservation.ts";
 import type { ReservationPanel } from "./reservation-panel.ts";
 import { combinedMemo } from "./domain/reservation.ts";
+import { holdButtons } from "./panel-style.ts";
 
 /**
  * 振替の記録に添える「この振替で済んだ予約は？」。
@@ -13,6 +14,8 @@ import { combinedMemo } from "./domain/reservation.ts";
 export interface SettledPicker {
   doc: Document;
   palette: PanelPalette;
+  /** 選んだことを書き込む間、操作を止めるパネル */
+  panel: HTMLElement;
   candidates: Reservation[];
   /** 済みにした予約のid。選ぶたびに書き換える */
   settledIds: Set<string>;
@@ -60,13 +63,11 @@ function buildChip(picker: SettledPicker, reservation: Reservation): HTMLButtonE
     "padding:6px 14px;min-height:40px;cursor:pointer;overflow-wrap:anywhere;";
   paint(picker, chip, reservation);
   const press = async (): Promise<void> => {
-    chip.disabled = true;
     await toggle(picker, reservation);
     paint(picker, chip, reservation);
-    chip.disabled = false;
   };
   chip.addEventListener("click", () => {
-    void press();
+    void holdButtons(picker.panel, press);
   });
   return chip;
 }
