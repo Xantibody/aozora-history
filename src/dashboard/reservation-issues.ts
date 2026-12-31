@@ -9,7 +9,7 @@ import { planIssues } from "../domain/reservation-rules.ts";
 function describeIssue(issue: PlanIssue, takenAt: number): string {
   const { name } = issue.account;
   return issue.kind === "missing"
-    ? `${name} は、いまの口座の一覧にありません`
+    ? `${name} は、いまの口座の一覧にありません。この口座の予約は銀行の画面に入力できません`
     : `全部実行すると ${name} が${formatYen(issue.lacking)}足りません（${formatShortDateTime(takenAt)}の残高で計算）`;
 }
 

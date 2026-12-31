@@ -1,4 +1,10 @@
-import { changeState, createReservation, mergeReservations, pendingGroups } from "./reservation.ts";
+import {
+  changeState,
+  combinedMemo,
+  createReservation,
+  mergeReservations,
+  pendingGroups,
+} from "./reservation.ts";
 import { describe, expect, it } from "vitest";
 import type { Reservation } from "./reservation.ts";
 
@@ -62,6 +68,16 @@ describe("pendingGroups", () => {
     expect(
       pendingGroups([reservation("a", { state: "done" }), reservation("b", { state: "deleted" })]),
     ).toStrictEqual([]);
+  });
+});
+
+describe("combinedMemo", () => {
+  it("空と重なりを除いてつなぐ", () => {
+    const memos = ["旅行", "", "食費", "旅行"].map((memo, index) =>
+      reservation(String(index), { memo }),
+    );
+
+    expect(combinedMemo(memos)).toBe("旅行、食費");
   });
 });
 

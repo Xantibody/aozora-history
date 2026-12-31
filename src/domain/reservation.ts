@@ -52,6 +52,12 @@ export function createReservation(
   };
 }
 
+export function sameMove(left: TransferInput, right: TransferInput): boolean {
+  return (
+    left.from.id === right.from.id && left.to.id === right.to.id && left.amount === right.amount
+  );
+}
+
 /** 未実行の予約を、口座の組ごとに合算する。並びは最初に書いた順 */
 export function pendingGroups(reservations: Reservation[]): ReservationGroup[] {
   const groups = new Map<string, ReservationGroup>();
@@ -68,6 +74,12 @@ export function pendingGroups(reservations: Reservation[]): ReservationGroup[] {
     }
   }
   return [...groups.values()];
+}
+
+/** 合算した予約のメモを1つにまとめる */
+export function combinedMemo(reservations: Reservation[]): string {
+  const memos = reservations.map(({ memo }) => memo).filter((memo) => memo !== "");
+  return [...new Set(memos)].join("、");
 }
 
 /**

@@ -1,3 +1,5 @@
+import { findTransferForm } from "./transfer-form.ts";
+
 export interface SubAccount {
   id: string;
   name: string;
@@ -19,9 +21,6 @@ export interface TransferInput {
   to: AccountRef;
   amount: number;
 }
-
-/** 振替フォームのselectは出金口座・入金口座の2つ */
-const TRANSFER_SELECT_COUNT = 2;
 
 const ACCOUNT_DETAILS_PATTERN = /\/sp-account\/details\/(?<accountId>\d+)/u;
 
@@ -78,15 +77,14 @@ function selectedAccount(select: HTMLSelectElement): AccountRef | null {
 }
 
 export function parseTransferForm(doc: Document): TransferInput | null {
-  const selects = doc.querySelectorAll<HTMLSelectElement>(".exchange-accounts select");
-  const amountInput = doc.querySelector<HTMLInputElement>(".exchange-accounts input.input-amount");
-  if (selects.length !== TRANSFER_SELECT_COUNT || amountInput === null) {
+  const form = findTransferForm(doc);
+  if (form === null) {
     return null;
   }
 
-  const from = selectedAccount(selects[0]);
-  const to = selectedAccount(selects[1]);
-  const amount = parseYen(amountInput.value);
+  const from = selectedAccount(form.from);
+  const to = selectedAccount(form.to);
+  const amount = parseYen(form.amount.value);
   if (from === null || to === null || amount === null || from.id === to.id) {
     return null;
   }
