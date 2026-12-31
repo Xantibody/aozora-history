@@ -3,7 +3,7 @@ import type { RenderContext } from "./context.ts";
 import { commentSuggestions } from "../domain/comments.ts";
 import { el } from "./dom.ts";
 
-const SUGGESTIONS_ID = "comment-suggestions";
+export const SUGGESTIONS_ID = "comment-suggestions";
 
 export function suggestionList(comments: Comments): HTMLElement {
   const list = el("datalist");

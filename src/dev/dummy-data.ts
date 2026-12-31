@@ -1,15 +1,16 @@
+import type { AutoTransferSetting, RegularTransferSetting } from "../domain/bank-settings.ts";
 import type { BalanceSnapshot, TransferRecord } from "../domain/ledger.ts";
+import type { Reservation, ReservationInput } from "../domain/reservation.ts";
 import { changeCommentKey, transferCommentKey } from "../domain/comments.ts";
-import type { AutoTransferSetting } from "../domain/auto-transfer.ts";
 import type { CollectReport } from "../domain/diagnostics.ts";
 import type { Comments } from "../domain/comments.ts";
 import { DEFAULT_OBJECT_KEY } from "../infrastructure/r2client.ts";
 import type { LedgerData } from "../domain/merge.ts";
-import type { RegularTransferSetting } from "../domain/regular-transfer.ts";
 import { STATEMENT_LIMIT } from "../infrastructure/collector.ts";
 import type { StatementEntry } from "../domain/statement.ts";
 import type { SyncConfig } from "../infrastructure/r2client.ts";
 import { buildStamp } from "../build.ts";
+import { createReservation } from "../domain/reservation.ts";
 import { statementCommentKey } from "../domain/statement.ts";
 
 /**
@@ -535,6 +536,23 @@ const SYNC_CONFIG: SyncConfig = {
   secretAccessKey: "dev-secret-access-key",
 };
 
+/** 書き溜めた予約。同じ口座の組を2件入れて合算を、済んだものを1件入れて履歴を見せる */
+function dummyReservations(now: number): Reservation[] {
+  const [wallet, living, savings] = ACCOUNTS.map((account) => account.ref);
+  const reserve = (id: string, daysAgo: number, input: ReservationInput): Reservation =>
+    createReservation(input, { id, at: now - daysAgo * DAY_MS });
+  return [
+    {
+      ...reserve("dev-1", 9, { from: wallet, to: living, amount: 12_000, memo: "食費" }),
+      state: "done",
+      updatedAt: now - 7 * DAY_MS,
+    },
+    reserve("dev-2", 4, { from: wallet, to: savings, amount: 5000, memo: "旅行" }),
+    reserve("dev-3", 2, { from: wallet, to: living, amount: 3200, memo: "日用品" }),
+    reserve("dev-4", 1, { from: wallet, to: savings, amount: 3000, memo: "" }),
+  ];
+}
+
 /**
  * シナリオぶんのダミー台帳。now を基準に組み立てるため、いつ開いても
  * 「当月」に記録が入っている
@@ -550,7 +568,7 @@ export function dummyData(scenario: Scenario, now: number): DummyData {
       statements,
       comments: world.comments,
       deletions: {},
-      reservations: [],
+      reservations: empty ? [] : dummyReservations(now),
     },
     autoTransfers: empty ? [] : [AUTO_TRANSFER],
     regularTransfers: empty ? [] : [REGULAR_TRANSFER],

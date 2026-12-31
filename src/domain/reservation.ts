@@ -30,6 +30,11 @@ export interface ReservationInput extends TransferInput {
   memo: string;
 }
 
+/** 出金口座と入金口座が同じ予約をまとめたもの。1回の振替で片づけられる */
+export interface ReservationGroup extends TransferInput {
+  reservations: Reservation[];
+}
+
 export function createReservation(
   input: ReservationInput,
   { id, at }: { id: string; at: number },
@@ -45,6 +50,24 @@ export function createReservation(
     createdAt: at,
     updatedAt: at,
   };
+}
+
+/** 未実行の予約を、口座の組ごとに合算する。並びは最初に書いた順 */
+export function pendingGroups(reservations: Reservation[]): ReservationGroup[] {
+  const groups = new Map<string, ReservationGroup>();
+  for (const reservation of reservations) {
+    if (reservation.state === "pending") {
+      const key = `${reservation.from.id}:${reservation.to.id}`;
+      const group = groups.get(key);
+      groups.set(key, {
+        from: reservation.from,
+        to: reservation.to,
+        amount: (group?.amount ?? 0) + reservation.amount,
+        reservations: [...(group?.reservations ?? []), reservation],
+      });
+    }
+  }
+  return [...groups.values()];
 }
 
 /**

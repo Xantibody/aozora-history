@@ -1,9 +1,9 @@
 import type { BalanceSnapshot, TransferRecord } from "../domain/ledger.ts";
+import type { Reservation, ReservationInput, ReservationState } from "../domain/reservation.ts";
 import type { AutoTransferSetting } from "../domain/auto-transfer.ts";
 import type { CollectReport } from "../domain/diagnostics.ts";
 import type { Comments } from "../domain/comments.ts";
 import type { RegularTransferSetting } from "../domain/regular-transfer.ts";
-import type { Reservation } from "../domain/reservation.ts";
 import type { StatementEntry } from "../domain/statement.ts";
 import type { SyncConfig } from "../infrastructure/r2client.ts";
 import type { SyncFailure } from "../infrastructure/sync-status.ts";
@@ -61,6 +61,8 @@ export interface DashboardHandlers {
   onChangeTheme: (preference: ThemePreference) => void;
   /** 次に銀行サイトを開いたときの取り込みを、間隔を待たずに走らせる */
   onRequestCollect: () => void;
+  onAddReservation: (input: ReservationInput) => Promise<void>;
+  onMarkReservations: (ids: string[], state: ReservationState) => Promise<void>;
 }
 
 export interface DashboardOptions {

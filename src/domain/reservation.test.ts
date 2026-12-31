@@ -1,9 +1,10 @@
-import { changeState, createReservation, mergeReservations } from "./reservation.ts";
+import { changeState, createReservation, mergeReservations, pendingGroups } from "./reservation.ts";
 import { describe, expect, it } from "vitest";
 import type { Reservation } from "./reservation.ts";
 
 const wallet = { id: "1", name: "01: お財布" };
 const savings = { id: "2", name: "02: 積立" };
+const bills = { id: "3", name: "03: 支払い箱" };
 
 function reservation(id: string, overrides: Partial<Reservation> = {}): Reservation {
   return {
@@ -30,6 +31,37 @@ describe("createReservation", () => {
       createdAt: 7,
       updatedAt: 7,
     });
+  });
+});
+
+describe("pendingGroups", () => {
+  it("同じ向きの予約を合算し、書いた順に並べる", () => {
+    const groups = pendingGroups([
+      reservation("a"),
+      reservation("b", { to: bills, amount: 700 }),
+      reservation("c", { amount: 3000 }),
+    ]);
+
+    expect(groups.map((group) => [group.to.id, group.amount])).toStrictEqual([
+      ["2", 8000],
+      ["3", 700],
+    ]);
+    expect(idsOf(groups[0].reservations)).toStrictEqual(["a", "c"]);
+  });
+
+  it("逆向きの予約とは相殺しない", () => {
+    const groups = pendingGroups([
+      reservation("a"),
+      reservation("b", { from: savings, to: wallet, amount: 2000 }),
+    ]);
+
+    expect(groups.map(({ amount }) => amount)).toStrictEqual([5000, 2000]);
+  });
+
+  it("済んだ予約と削除した予約は含めない", () => {
+    expect(
+      pendingGroups([reservation("a", { state: "done" }), reservation("b", { state: "deleted" })]),
+    ).toStrictEqual([]);
   });
 });
 
