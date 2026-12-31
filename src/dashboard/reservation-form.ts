@@ -4,6 +4,7 @@ import { SUGGESTIONS_ID } from "./comment-input.ts";
 import { formatYen } from "./format.ts";
 import { parseYen } from "../domain/parser.ts";
 import { readMove } from "../domain/reservation-rules.ts";
+import { reservationPairs } from "./reservation-pairs.ts";
 
 /** 予約を書く欄。書きかけは再描画をまたいで残す */
 
@@ -75,6 +76,11 @@ function memoInput(ctx: RenderContext): HTMLInputElement {
   return input;
 }
 
+/** 人が打った金額を読む。日本語入力のままだと、数字は全角に、カンマは「、」になる */
+function typedYen(text: string): number | null {
+  return parseYen(text.normalize("NFKC").replaceAll("、", ",").trim().replace(/円$/u, ""));
+}
+
 /** 書きかけから予約を組み立てる。決まりを守っていなければ、何を直せばよいかを返す */
 function readDraft(ctx: RenderContext): ReservationInput | string {
   const { fromId, toId, amount, memo } = ctx.state.reservationDraft;
@@ -82,8 +88,7 @@ function readDraft(ctx: RenderContext): ReservationInput | string {
   const move = readMove({
     from: accounts.get(fromId),
     to: accounts.get(toId),
-    // 日本語入力のまま打った全角の数字も受ける
-    amount: parseYen(amount.normalize("NFKC")),
+    amount: typedYen(amount),
   });
   return typeof move === "string" ? move : { ...move, memo };
 }
@@ -140,7 +145,7 @@ function formControls(ctx: RenderContext): HTMLFieldSetElement {
     labeled("金額（円）", amountInput(ctx)),
     labeled("メモ", memoInput(ctx)),
   );
-  controls.append(fields, submitRow(ctx));
+  controls.append(...reservationPairs(ctx, reservableAccounts(ctx)), fields, submitRow(ctx));
   return controls;
 }
 

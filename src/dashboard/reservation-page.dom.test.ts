@@ -107,21 +107,88 @@ describe("予約ページ", () => {
     ]);
   });
 
-  it("全角の数字も金額として読む", () => {
-    const { onAddReservation } = open();
+  it("開いたときから、最後に使った口座が入っている", () => {
+    open({
+      reservations: [
+        reservation("new", { from: savings, to: bills, state: "done", createdAt: 20 }),
+        reservation("old", { createdAt: 10 }),
+      ],
+    });
 
-    write({ from: wallet.id, to: savings.id, amount: "３０００" });
-    submit();
-
-    expect(onAddReservation.mock.calls[0][0].amount).toBe(3000);
+    expect([field("from").value, field("to").value]).toStrictEqual([savings.id, bills.id]);
   });
+
+  it("開いている間に他の端末の予約が届いても、入っている口座は変わらない", () => {
+    const shown = data({ reservations: [reservation("a", { createdAt: 10 })] });
+    const { redraw } = render(root, shown);
+    tabNamed("予約").click();
+
+    shown.reservations = [
+      ...shown.reservations,
+      reservation("b", { from: savings, to: bills, createdAt: 20 }),
+    ];
+    redraw();
+
+    expect([field("from").value, field("to").value]).toStrictEqual([wallet.id, savings.id]);
+  });
+
+  it("前に使った口座の組を押すと、書きかけを残したまま両方の口座が決まる", () => {
+    const { onAddReservation } = open({
+      reservations: [
+        reservation("a", { from: savings, to: bills, state: "done", createdAt: 10 }),
+        reservation("b", { createdAt: 20 }),
+      ],
+    });
+    write({ amount: "5000", memo: "家賃" });
+
+    const pairs = [...root.querySelectorAll<HTMLButtonElement>("button.pick-pair")];
+    expect(pairs.map(({ textContent }) => textContent)).toStrictEqual([
+      "01: お財布から02: 積立",
+      "02: 積立から03: 支払い箱",
+    ]);
+    pairs[1].click();
+
+    expect(["from", "to", "amount", "memo"].map((name) => field(name).value)).toStrictEqual([
+      savings.id,
+      bills.id,
+      "5000",
+      "家賃",
+    ]);
+    expect(onAddReservation).not.toHaveBeenCalled();
+
+    submit();
+    expect(onAddReservation.mock.calls[0][0]).toMatchObject({ from: savings, to: bills });
+  });
+
+  it("まだ予約したことがなければ、前に使った口座の欄を出さない", () => {
+    open();
+
+    expect(root.querySelector(".reservation-pairs")).toBeNull();
+  });
+
+  it.each(["3000", "3,000", "３０００", "３，０００", "3、000", "¥3,000", "3,000円", " 3000 円 "])(
+    "打ち方が違っても、同じ金額として読む: %s",
+    (amount) => {
+      const { onAddReservation } = open();
+
+      write({ from: wallet.id, to: savings.id, amount });
+      submit();
+
+      expect(onAddReservation.mock.calls[0][0].amount).toBe(3000);
+    },
+  );
 
   it.each([
     [{ amount: "5000" }, "出金口座と入金口座を選んでください"],
     [{ from: wallet.id, to: wallet.id, amount: "5000" }, "別の口座を選んでください"],
-    [{ from: wallet.id, to: savings.id, amount: "" }, "1円以上の数字"],
-    [{ from: wallet.id, to: savings.id, amount: "0" }, "1円以上の数字"],
-    [{ from: wallet.id, to: savings.id, amount: "-100" }, "1円以上の数字"],
+    [{ from: wallet.id, to: savings.id, amount: "" }, "1円以上の整数"],
+    [{ from: wallet.id, to: savings.id, amount: "0" }, "1円以上の整数"],
+    [{ from: wallet.id, to: savings.id, amount: "-100" }, "1円以上の整数"],
+    [{ from: wallet.id, to: savings.id, amount: "1.5" }, "小数は使えません"],
+    [{ from: wallet.id, to: savings.id, amount: "１．５" }, "小数は使えません"],
+    // 数として読むと1円や1000円になるが、桁の打ち間違いかもしれないので断る
+    [{ from: wallet.id, to: savings.id, amount: "1.000" }, "小数は使えません"],
+    [{ from: wallet.id, to: savings.id, amount: "1,000.0" }, "小数は使えません"],
     [{ from: wallet.id, to: savings.id, amount: "9".repeat(20) }, "大きすぎます"],
   ])("足りない・おかしい内容では予約せず、理由を出す: %o", (values, reason) => {
     const { onAddReservation } = open();

@@ -30,6 +30,9 @@ export interface ReservationInput extends TransferInput {
   memo: string;
 }
 
+/** 出金口座と入金口座の組。向きが逆なら別の組 */
+export type AccountPair = Pick<TransferInput, "from" | "to">;
+
 /** 出金口座と入金口座が同じ予約をまとめたもの。1回の振替で片づけられる */
 export interface ReservationGroup extends TransferInput {
   reservations: Reservation[];
@@ -58,12 +61,56 @@ export function sameMove(left: TransferInput, right: TransferInput): boolean {
   );
 }
 
+function pairKey({ from, to }: AccountPair): string {
+  return `${from.id}:${to.id}`;
+}
+
+/** 一度きりの組がいつまでも残らないよう、最近使ったものに絞る */
+const USED_PAIR_LIMIT = 6;
+
+function accountPairs(accounts: AccountRef[]): AccountPair[] {
+  return accounts.flatMap((from) => accounts.map((to) => ({ from, to })));
+}
+
+/** 予約に使ったことのある口座の組を、最近使った順に。いまの一覧にない口座の組は除く */
+function pairsByLastUse(reservations: Reservation[], accounts: AccountRef[]): AccountPair[] {
+  const usedAt = new Map<string, number>();
+  for (const reservation of reservations) {
+    if (reservation.state !== "deleted") {
+      const key = pairKey(reservation);
+      usedAt.set(key, Math.max(usedAt.get(key) ?? 0, reservation.createdAt));
+    }
+  }
+  const lastUse = (pair: AccountPair): number => usedAt.get(pairKey(pair)) ?? 0;
+  return accountPairs(accounts)
+    .filter((pair) => usedAt.has(pairKey(pair)))
+    .toSorted((left, right) => lastUse(right) - lastUse(left));
+}
+
+/** 最後に予約した口座の組。まだ予約したことがなければundefined */
+export function lastUsedPair(
+  reservations: Reservation[],
+  accounts: AccountRef[],
+): AccountPair | undefined {
+  return pairsByLastUse(reservations, accounts).at(0);
+}
+
+/**
+ * 予約に使ったことのある口座の組。口座の選び直しを省くために使う。
+ * 使った順に並べると予約のたびに位置が入れ替わるため、口座の並びで返す
+ */
+export function usedPairs(reservations: Reservation[], accounts: AccountRef[]): AccountPair[] {
+  const recent = pairsByLastUse(reservations, accounts).slice(0, USED_PAIR_LIMIT);
+  const keys = new Set(recent.map((pair) => pairKey(pair)));
+  return accountPairs(accounts).filter((pair) => keys.has(pairKey(pair)));
+}
+
 /** 未実行の予約を、口座の組ごとに合算する。並びは最初に書いた順 */
 export function pendingGroups(reservations: Reservation[]): ReservationGroup[] {
   const groups = new Map<string, ReservationGroup>();
   for (const reservation of reservations) {
     if (reservation.state === "pending") {
-      const key = `${reservation.from.id}:${reservation.to.id}`;
+      const key = pairKey(reservation);
       const group = groups.get(key);
       groups.set(key, {
         from: reservation.from,

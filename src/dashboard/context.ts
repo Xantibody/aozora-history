@@ -4,6 +4,7 @@ import type { AccountColor } from "./dom.ts";
 import type { LedgerReading } from "../domain/ledger-reading.ts";
 import type { Paging } from "./paging.ts";
 import { initialPaging } from "./paging.ts";
+import { lastUsedPair } from "../domain/reservation.ts";
 
 // 記録の型は data.ts にある。読む側はどちらから来た型かを意識しなくてよい
 export type {
@@ -83,10 +84,20 @@ export interface UiState {
 }
 
 /**
+ * 予約の書き始め。動かす口座はだいたい決まっているので、最後に使った口座を入れておく。
+ * 入れるのは開いたときの1回だけ。描き直すたびに入れると、書いている途中に他の端末の
+ * 予約が届いたとき、口座が黙って入れ替わる
+ */
+function startingDraft({ reservations, snapshots }: DashboardData): ReservationDraft {
+  const pair = lastUsedPair(reservations, snapshots.at(-1)?.accounts ?? []);
+  return { fromId: pair?.from.id ?? "", toId: pair?.to.id ?? "", amount: "", memo: "" };
+}
+
+/**
  * 開いたときは当月を表示する。記録が増えるほど全期間は見るものが多くなり、
  * 直近の出入りを確かめたいという普段の使い方から遠ざかるため
  */
-export function initialUiState(now: () => number = Date.now): UiState {
+export function initialUiState(data: DashboardData, now: () => number = Date.now): UiState {
   const state: UiState = {
     view: "dashboard",
     activeTab: "log",
@@ -109,7 +120,7 @@ export function initialUiState(now: () => number = Date.now): UiState {
     searchQuery: "",
     searchTier: NEAR_TIER,
     appliedSearch: null,
-    reservationDraft: { fromId: "", toId: "", amount: "", memo: "" },
+    reservationDraft: startingDraft(data),
     reservationError: "",
     reservationSaving: false,
     reservationDoneOpen: false,

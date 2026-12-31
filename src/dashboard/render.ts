@@ -88,7 +88,7 @@ class DashboardView {
       // 実際の割り当ては描画のたびに作り直す
       colorOf: (): AccountColor => accountColorAt(0),
       handlers: options.handlers,
-      state: initialUiState(options.now ?? Date.now),
+      state: initialUiState(data, options.now ?? Date.now),
       now: options.now ?? Date.now,
       draw: (): void => {
         this.draw();
