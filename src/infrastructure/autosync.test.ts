@@ -56,7 +56,7 @@ function fakeSync(store: HistoryStore): { runSync: SyncRunner; calls: SyncConfig
   const runSync: SyncRunner = async (cfg) => {
     calls.push(cfg);
     const merged = await store.loadLedger();
-    await store.replaceLedger(merged);
+    await store.mergeLedger(merged);
     return merged;
   };
   return { runSync, calls };
@@ -151,7 +151,7 @@ describe("AutoSync", () => {
     await vi.advanceTimersByTimeAsync(DELAY_MS);
     expect(calls).toHaveLength(1);
 
-    // syncWithR2のreplaceLedgerが発火させるonChangedを再現
+    // syncWithR2のmergeLedgerが発火させるonChangedを再現
     autoSync.handleChange({ balanceSnapshots: {}, transferRecords: {}, comments: {} });
     await vi.advanceTimersByTimeAsync(DELAY_MS);
 

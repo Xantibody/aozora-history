@@ -397,7 +397,7 @@ describe("syncWithR2", () => {
 
   it("R2がすでにマージ結果と同じならPUTしない", async () => {
     const store = new HistoryStore(fakeStorage());
-    await store.replaceLedger(remoteLedger);
+    await store.mergeLedger(remoteLedger);
     const { fetchFn, requests } = fakeFetch([{ status: 200, body: JSON.stringify(remoteLedger) }]);
 
     await syncWithR2(store, client(fetchFn));
@@ -408,7 +408,7 @@ describe("syncWithR2", () => {
   it("ローカルがすでにマージ結果と同じなら台帳を書き直さない", async () => {
     const storage = fakeStorage();
     const store = new HistoryStore(storage);
-    await store.replaceLedger(remoteLedger);
+    await store.mergeLedger(remoteLedger);
     const writtenKeys: string[] = [];
     const { set } = storage;
     storage.set = (items): Promise<void> => {
@@ -585,7 +585,7 @@ describe("pushToR2", () => {
 
   it("R2へ書かずに済んだ同期でも、読んだ版を覚える", async () => {
     const store = new HistoryStore(fakeStorage());
-    await store.replaceLedger(remoteLedger);
+    await store.mergeLedger(remoteLedger);
     const unchanged = fakeFetch([
       { status: 200, body: JSON.stringify(remoteLedger), etag: '"v1"' },
     ]);

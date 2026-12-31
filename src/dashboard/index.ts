@@ -1,6 +1,5 @@
 import {
   AUTO_TRANSFERS_KEY,
-  HistoryStore,
   LAST_COLLECT_KEY,
   LAST_SYNCED_KEY,
   LEDGER_KEYS,
@@ -18,8 +17,10 @@ import {
   sameAsShown,
 } from "./stored-data.ts";
 import type { FetchLike } from "../infrastructure/r2client.ts";
+import type { HistoryStore } from "../infrastructure/storage.ts";
 import { R2Client } from "../infrastructure/r2client.ts";
 import { applyTheme } from "./theme.ts";
+import { createPageStore } from "../infrastructure/page-store.ts";
 import { renderDashboard } from "./render.ts";
 import { startCollectOnOpen } from "./collect-on-open.ts";
 import { syncWithR2 } from "../infrastructure/r2sync.ts";
@@ -167,7 +168,7 @@ async function main(): Promise<void> {
   if (root === null) {
     return;
   }
-  const store = new HistoryStore(browser.storage.local);
+  const store = createPageStore();
   const data = await loadDashboardData(store);
   applyTheme(document.documentElement, data.theme);
   // ハンドラは再描画を呼び、その再描画はハンドラを渡して作る。輪を切るため、

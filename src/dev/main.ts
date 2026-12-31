@@ -16,7 +16,7 @@ import { createFakeR2Fetch } from "./fake-r2.ts";
 
 async function seed(fake: FakeBrowser, data: DummyData): Promise<void> {
   const store = new HistoryStore(fake.storage.local);
-  await store.replaceLedger(data.ledger);
+  await store.mergeLedger(data.ledger);
   await store.recordAutoTransfers(data.autoTransfers);
   await store.recordRegularTransfers(data.regularTransfers);
   if (data.tranMapping !== null) {

@@ -46,7 +46,7 @@ async function writeBack(
 ): Promise<UploadResult> {
   // 書き込みはstorage.onChangedを鳴らし、backgroundの自動同期をもう一度走らせる
   if (!sameLedger(merged, latest)) {
-    await store.replaceLedger(merged);
+    await store.mergeLedger(merged);
   }
   // 同じ内容の書き直しはClass A操作を消費するだけなので省く
   if (remote === null || !sameLedger(merged, remote.data)) {
@@ -80,7 +80,7 @@ async function readAndMerge(store: HistoryStore, client: R2Client): Promise<Sync
   const local = await store.loadLedger();
   const remote = await client.download();
   const remoteMerged = remote === null ? local : mergeLedgers(local, remote.data);
-  // ダウンロード待ちの間に増えた記録をreplaceLedgerで消さないよう、最新のローカルと再マージする
+  // ダウンロード待ちの間に増えた記録もR2へ送れるよう、最新のローカルと再マージする
   const latest = await store.loadLedger();
   return { merged: mergeLedgers(remoteMerged, latest), latest, remote };
 }

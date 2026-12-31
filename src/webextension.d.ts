@@ -11,6 +11,12 @@ declare const browser: {
   };
   runtime: {
     getURL: (path: string) => string;
+    /** backgroundへ送り、`onMessage` のハンドラが返した値を受け取る */
+    sendMessage: (message: unknown) => Promise<unknown>;
+    onMessage: {
+      /** ハンドラがundefinedを返すと、応えないものとして扱われる */
+      addListener: (listener: (message: unknown) => Promise<unknown> | undefined) => void;
+    };
   };
   action: {
     onClicked: {

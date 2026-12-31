@@ -1,9 +1,10 @@
-import { HistoryStore, LAST_COLLECTED_KEY } from "./infrastructure/storage.ts";
 import { BankApiClient } from "./infrastructure/bank-api.ts";
 import type { BankFetchLike } from "./infrastructure/bank-api.ts";
 import type { CollectReport } from "./domain/diagnostics.ts";
+import { LAST_COLLECTED_KEY } from "./infrastructure/storage.ts";
 import { buildStamp } from "./build.ts";
 import { collectFromBank } from "./infrastructure/collector.ts";
+import { createPageStore } from "./infrastructure/page-store.ts";
 import { errorMessages } from "./domain/diagnostics.ts";
 import { setupContentScript } from "./content-script.ts";
 
@@ -31,7 +32,7 @@ const fetchFn: BankFetchLike = async (request) => {
   return fetch(request.url, init);
 };
 
-const store = new HistoryStore(browser.storage.local);
+const store = createPageStore();
 // ログイン中のタブのcookieをそのまま使うので、拡張側に認証情報を持たなくてよい
 const client = new BankApiClient(fetchFn, () => document.cookie);
 

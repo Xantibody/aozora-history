@@ -1,6 +1,6 @@
 import type { BalanceSnapshot, TransferRecord } from "../domain/ledger.ts";
-import { HistoryStore, addTransfer } from "./storage.ts";
 import { describe, expect, it } from "vitest";
+import { HistoryStore } from "./storage.ts";
 import type { StatementEntry } from "../domain/statement.ts";
 import type { StorageArea } from "./storage.ts";
 
@@ -68,15 +68,18 @@ describe("HistoryStore", () => {
       { ...transfer, transferredAt: 3 },
     ]);
   });
-});
 
-describe("addTransfer", () => {
-  it("同一内容でも別の記録として追記する", () => {
-    expect(addTransfer([transfer], transfer)).toStrictEqual([transfer, transfer]);
+  it("同一内容の振替でも別の記録として追記する", async () => {
+    const store = new HistoryStore(fakeStorage());
+
+    await store.recordTransfer(transfer);
+    await store.recordTransfer(transfer);
+
+    await expect(store.loadTransfers()).resolves.toStrictEqual([transfer, transfer]);
   });
 });
 
-describe("HistoryStoreの一括読込・置換", () => {
+describe("HistoryStoreの一括読込・取り込み", () => {
   it("台帳全体を読み出せる", async () => {
     const store = new HistoryStore(fakeStorage(), () => 9);
     await store.recordSnapshot(snapshot);
@@ -93,13 +96,13 @@ describe("HistoryStoreの一括読込・置換", () => {
     });
   });
 
-  it("台帳全体を置き換えられる", async () => {
+  it("取り込んだ台帳は、いまある記録とマージする", async () => {
     const store = new HistoryStore(fakeStorage());
     await store.recordTransfer(transfer);
     const comments = { "transfer:9": { text: "v", updatedAt: 1 } };
     const deletions = { "9:1:2:100": 5 };
 
-    await store.replaceLedger({
+    await store.mergeLedger({
       snapshots: [snapshot],
       transfers: [],
       statements: [],
@@ -110,7 +113,7 @@ describe("HistoryStoreの一括読込・置換", () => {
 
     await expect(store.loadLedger()).resolves.toStrictEqual({
       snapshots: [snapshot],
-      transfers: [],
+      transfers: [transfer],
       statements: [],
       comments,
       deletions,

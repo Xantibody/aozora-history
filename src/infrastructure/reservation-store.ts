@@ -1,12 +1,14 @@
 import type { Reservation, ReservationInput, ReservationState } from "../domain/reservation.ts";
-import { changeState, createReservation, mergeReservations } from "../domain/reservation.ts";
+import type { LedgerWriter } from "./ledger-writer.ts";
 import type { StorageArea } from "./storage.ts";
+import { createReservation } from "../domain/reservation.ts";
+import { ledgerReaders } from "./ledger-storage.ts";
 import { moveProblem } from "../domain/reservation-rules.ts";
 
-/** 移動の予約。端末間で同期するためLEDGER_KEYSに含める */
-export const RESERVATIONS_KEY = "transferReservations";
-
-type Change = (reservations: Reservation[]) => Reservation[];
+interface ReservationStoreOptions {
+  now: () => number;
+  write: LedgerWriter;
+}
 
 /**
  * 移動の予約の読み書き。書き換えた操作は、書き換えた後の一覧を返す。
@@ -17,52 +19,30 @@ export class ReservationStore {
 
   private readonly now: () => number;
 
-  /** 最後に始めた書き換え。次の書き換えはこれが終わるのを待つ */
-  private latest: Promise<unknown> = Promise.resolve();
+  private readonly write: LedgerWriter;
 
-  public constructor(storage: StorageArea, now: () => number) {
+  public constructor(storage: StorageArea, { now, write }: ReservationStoreOptions) {
     this.storage = storage;
     this.now = now;
+    this.write = write;
   }
 
-  public async load(): Promise<Reservation[]> {
-    const items = await this.storage.get(RESERVATIONS_KEY);
-    return (items[RESERVATIONS_KEY] as Reservation[] | undefined) ?? [];
+  public load(): Promise<Reservation[]> {
+    return ledgerReaders.reservations(this.storage);
   }
 
-  public add(input: ReservationInput): Promise<Reservation[]> {
+  public async add(input: ReservationInput): Promise<Reservation[]> {
     const problem = moveProblem(input);
     if (problem !== null) {
-      return Promise.reject(new Error(problem));
+      throw new Error(problem);
     }
-    const added = createReservation(input, { id: crypto.randomUUID(), at: this.now() });
-    return this.update((reservations) => [...reservations, added]);
+    const reservation = createReservation(input, { id: crypto.randomUUID(), at: this.now() });
+    await this.write({ kind: "addReservation", reservation });
+    return this.load();
   }
 
-  public mark(ids: string[], state: ReservationState): Promise<Reservation[]> {
-    return this.update((reservations) => changeState(reservations, ids, { state, at: this.now() }));
-  }
-
-  /**
-   * 書き戻す台帳に載ってきた予約を、いまある予約と合わせて書く。
-   * 台帳を読んでから書き戻すまでに済みにした予約を、未実行に戻さない
-   */
-  public merge(incoming: Reservation[]): Promise<Reservation[]> {
-    return this.update((reservations) => mergeReservations(reservations, incoming));
-  }
-
-  /** 読んで書くまでの間に別の操作が挟まると、先に書いた方が消える。順に1つずつ行う */
-  private update(change: Change): Promise<Reservation[]> {
-    const run = this.updateAfter(this.latest, change);
-    this.latest = run;
-    return run;
-  }
-
-  private async updateAfter(previous: Promise<unknown>, change: Change): Promise<Reservation[]> {
-    // 前の書き換えが失敗していても、次の書き換えは止めない
-    await Promise.allSettled([previous]);
-    const reservations = change(await this.load());
-    await this.storage.set({ [RESERVATIONS_KEY]: reservations });
-    return reservations;
+  public async mark(ids: string[], state: ReservationState): Promise<Reservation[]> {
+    await this.write({ kind: "markReservations", ids, state });
+    return this.load();
   }
 }
