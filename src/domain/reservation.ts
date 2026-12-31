@@ -76,7 +76,43 @@ export function pendingGroups(reservations: Reservation[]): ReservationGroup[] {
   return [...groups.values()];
 }
 
-/** 合算した予約のメモを1つにまとめる */
+function matchReservations(reservations: Reservation[], transfer: TransferInput): Reservation[] {
+  const groups = pendingGroups(reservations);
+  const whole = groups.find((group) => sameMove(group, transfer));
+  if (whole !== undefined) {
+    return whole.reservations;
+  }
+  const single = groups
+    .flatMap((group) => group.reservations)
+    .find((reservation) => sameMove(reservation, transfer));
+  return single === undefined ? [] : [single];
+}
+
+/** 成立した振替と予約の対応 */
+export interface Settlement {
+  /** この振替で片づいた予約 */
+  settled: Reservation[];
+  /** 口座は同じで金額だけ違う、未実行の予約。どれが片づいたのかは人に選んでもらう */
+  candidates: Reservation[];
+}
+
+/**
+ * 成立した振替が片づけた予約を探す。口座の組の合計と同じ額ならその組のすべて、
+ * そうでなければ同じ内容の予約1件(いちばん古いもの)とみなす。
+ * 額が合わなければ推測せず、同じ口座の予約を候補として返す
+ */
+export function findSettlement(reservations: Reservation[], transfer: TransferInput): Settlement {
+  const settled = matchReservations(reservations, transfer);
+  if (settled.length > 0) {
+    return { settled, candidates: [] };
+  }
+  const sameAccounts = pendingGroups(reservations).find(
+    ({ from, to }) => from.id === transfer.from.id && to.id === transfer.to.id,
+  );
+  return { settled, candidates: sameAccounts?.reservations ?? [] };
+}
+
+/** 片づけた予約のメモを、1件の振替に付けるメモにまとめる */
 export function combinedMemo(reservations: Reservation[]): string {
   const memos = reservations.map(({ memo }) => memo).filter((memo) => memo !== "");
   return [...new Set(memos)].join("、");

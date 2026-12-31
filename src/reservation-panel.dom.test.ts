@@ -48,6 +48,13 @@ const modalHtml = `
 
 const PANEL = "#aozora-history-reservations";
 
+const COMMENT_PANEL = "#aozora-history-comment";
+
+const prompt = (): HTMLElement | null => document.querySelector<HTMLElement>(COMMENT_PANEL);
+const choices = (): HTMLButtonElement[] => [
+  ...document.querySelectorAll<HTMLButtonElement>(`${COMMENT_PANEL} button.settled-choice`),
+];
+
 /** 実サイトの閉じるボタンはモーダルをその場で外す */
 function closeModal(): void {
   document.querySelector<HTMLElement>("#sp-account-account-to-account-close")!.click();
@@ -240,19 +247,171 @@ describe("振替ページの予約パネル", () => {
     expect(panel()!.querySelector(".status")!.textContent).toContain("予約が変わっていた");
   });
 
-  it("確認・完了の表示とコメント欄に場所を譲り、閉じたらまた出す", async () => {
-    await store!.reservations.add({ from: wallet, to: savings, amount: 5000, memo: "" });
-    await openForm();
-    await pressFill();
-    await execute();
-    expect(panel()!.checkVisibility()).toBe(false);
+  describe("振替が完了したとき", () => {
+    beforeEach(async () => {
+      await store!.reservations.add({ from: wallet, to: savings, amount: 5000, memo: "旅行" });
+      await store!.reservations.add({ from: wallet, to: savings, amount: 3000, memo: "食費" });
+      await store!.reservations.add({ from: wallet, to: bills, amount: 700, memo: "" });
+      await openForm();
+    });
 
-    closeModal();
-    await vi.runAllTimersAsync();
-    expect(panel()!.checkVisibility()).toBe(false);
+    /** 「入力する」の後、人が金額を直して実行する */
+    async function executeAmount(amount: string): Promise<void> {
+      await pressFill();
+      document.querySelector<HTMLInputElement>("input.input-amount")!.value = amount;
+      await execute();
+    }
 
-    document.querySelector<HTMLButtonElement>("#aozora-history-comment button.close")!.click();
-    await vi.runAllTimersAsync();
-    expect(panel()!.checkVisibility()).toBe(true);
+    async function choose(index: number): Promise<void> {
+      choices()[index].click();
+      await vi.runAllTimersAsync();
+    }
+
+    it("入力した予約を済みにし、メモを振替のコメントに残す", async () => {
+      await pressFill();
+      await execute();
+
+      await expect(states()).resolves.toStrictEqual(["done", "done", "pending"]);
+      await expect(store!.loadComments()).resolves.toMatchObject({
+        "transfer:42": { text: "旅行、食費" },
+      });
+      expect(prompt()!.textContent).toContain("予約2件を済みにしました");
+      expect(prompt()!.querySelector("input")!.value).toBe("旅行、食費");
+      expect(choices()).toStrictEqual([]);
+    });
+
+    it("確認・完了の表示とコメント欄に場所を譲り、閉じたら残りの予約を出す", async () => {
+      await pressFill();
+      await execute();
+      expect(panel()!.checkVisibility()).toBe(false);
+
+      closeModal();
+      await vi.runAllTimersAsync();
+      expect(panel()!.checkVisibility()).toBe(false);
+
+      document.querySelector<HTMLButtonElement>("#aozora-history-comment button.close")!.click();
+      await vi.runAllTimersAsync();
+      expect(panel()!.checkVisibility()).toBe(true);
+      expect(rows()).toStrictEqual(["01: お財布 → 03: 支払い箱700円入力する"]);
+    });
+
+    it("入力した後に予約が増えても、入力したぶんだけを済みにする", async () => {
+      await pressFill();
+      await store!.reservations.add({ from: wallet, to: savings, amount: 100, memo: "" });
+      await execute();
+
+      await expect(states()).resolves.toStrictEqual(["done", "done", "pending", "pending"]);
+    });
+
+    it("金額を直して実行したら、勝手には済みにせず、同じ口座の予約から選んでもらう", async () => {
+      await executeAmount("4999");
+
+      await expect(store!.loadTransfers()).resolves.toHaveLength(1);
+      await expect(states()).resolves.toStrictEqual(["pending", "pending", "pending"]);
+      expect(prompt()!.textContent).toContain("この振替で済んだ予約は？");
+      expect(choices().map((choice) => choice.textContent)).toStrictEqual([
+        "5,000円 旅行",
+        "3,000円 食費",
+      ]);
+    });
+
+    it("選んだ予約はすぐ済みになり、メモがコメントに残り、一覧から消える", async () => {
+      await executeAmount("4999");
+
+      await choose(0);
+      expect(choices()[0].getAttribute("aria-pressed")).toBe("true");
+      await expect(states()).resolves.toStrictEqual(["done", "pending", "pending"]);
+      await expect(store!.loadComments()).resolves.toMatchObject({
+        "transfer:42": { text: "旅行" },
+      });
+
+      closeModal();
+      prompt()!.querySelector<HTMLButtonElement>("button.close")!.click();
+      await vi.runAllTimersAsync();
+      expect(rows()).toStrictEqual([
+        "01: お財布 → 02: 積立3,000円食費入力する",
+        "01: お財布 → 03: 支払い箱700円入力する",
+      ]);
+    });
+
+    it("選び間違えたら、もう一度押すと未実行に戻る", async () => {
+      await executeAmount("4999");
+
+      await choose(0);
+      await choose(1);
+      expect(prompt()!.querySelector("input")!.value).toBe("旅行、食費");
+      await choose(0);
+
+      await expect(states()).resolves.toStrictEqual(["pending", "done", "pending"]);
+      expect(prompt()!.querySelector("input")!.value).toBe("食費");
+    });
+
+    it("自分で書いたコメントは、予約を選んでも書き換えない", async () => {
+      await executeAmount("4999");
+      prompt()!.querySelector("input")!.value = "自分のメモ";
+
+      await choose(0);
+
+      expect(prompt()!.querySelector("input")!.value).toBe("自分のメモ");
+    });
+
+    it("選んだ後に誤記録として取り消したら、選んだ予約だけを未実行に戻す", async () => {
+      vi.spyOn(globalThis, "confirm").mockReturnValue(true);
+      await executeAmount("4999");
+      await choose(0);
+      const [, second] = await store!.reservations.load();
+      await store!.reservations.mark([second.id], "done");
+
+      prompt()!.querySelector<HTMLButtonElement>("button.undo")!.click();
+      await vi.runAllTimersAsync();
+
+      await expect(states()).resolves.toStrictEqual(["pending", "done", "pending"]);
+    });
+
+    it("同じ口座の予約がない振替では、予約のことを尋ねない", async () => {
+      document.querySelector<HTMLSelectElement>("select.from")!.value = savings.id;
+      document.querySelector<HTMLSelectElement>("select.to")!.value = bills.id;
+      document.querySelector<HTMLInputElement>("input.input-amount")!.value = "10";
+      await execute();
+
+      expect(prompt()!.textContent).toContain("振替を記録しました");
+      expect(choices()).toStrictEqual([]);
+      await expect(states()).resolves.toStrictEqual(["pending", "pending", "pending"]);
+    });
+
+    it("手で入力した振替でも、同じ内容の予約があれば済みにする", async () => {
+      document.querySelector<HTMLSelectElement>("select.to")!.value = bills.id;
+      document.querySelector<HTMLInputElement>("input.input-amount")!.value = "700";
+      await execute();
+
+      await expect(states()).resolves.toStrictEqual(["pending", "pending", "done"]);
+    });
+
+    it("誤記録として取り消したら、予約を未実行に戻す", async () => {
+      vi.spyOn(globalThis, "confirm").mockReturnValue(true);
+      await pressFill();
+      await execute();
+
+      document.querySelector<HTMLButtonElement>("#aozora-history-comment button.undo")!.click();
+      await vi.runAllTimersAsync();
+
+      await expect(store!.loadTransfers()).resolves.toStrictEqual([]);
+      await expect(states()).resolves.toStrictEqual(["pending", "pending", "pending"]);
+      expect(rows()).toStrictEqual([
+        "01: お財布 → 02: 積立8,000円2件を合算 · 旅行、食費入力する",
+        "01: お財布 → 03: 支払い箱700円入力する",
+      ]);
+    });
+
+    it("セッションが切れて成立しなかった振替では済みにしない", async () => {
+      await pressFill();
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        "<div>セッションの有効期限が切れました。</div>",
+      );
+      await execute();
+
+      await expect(states()).resolves.toStrictEqual(["pending", "pending", "pending"]);
+    });
   });
 });

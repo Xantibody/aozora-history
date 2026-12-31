@@ -1,7 +1,10 @@
 import { buildPanel, buildPrimaryButton, resolvePalette } from "./panel-style.ts";
 import type { HistoryStore } from "./infrastructure/storage.ts";
 import type { PanelPalette } from "./panel-style.ts";
+import type { ReservationPanel } from "./reservation-panel.ts";
+import type { Settlement } from "./domain/reservation.ts";
 import type { TransferRecord } from "./domain/ledger.ts";
+import { buildSettledPicker } from "./settled-picker.ts";
 
 export const COMMENT_PANEL_ID = "aozora-history-comment";
 
@@ -12,6 +15,10 @@ export interface CommentPrompt {
   key: string;
   suggestions: string[];
   record: TransferRecord;
+  /** 記録と一緒に付けたコメント。書き直せるよう入力欄に出しておく。なければ空文字 */
+  comment: string;
+  /** この振替と予約の対応 */
+  reservations: Settlement & Pick<ReservationPanel, "mark">;
   /**
    * 拡張機能に保存された明暗の設定。ダッシュボードと同じ見え方で出すために渡す。
    * 読める値かどうかの判断はここ(画面側)が持つため、文字列のまま受け取る
@@ -25,11 +32,14 @@ interface PromptContext extends CommentPrompt {
   palette: PanelPalette;
   panel: HTMLDivElement;
   input: HTMLInputElement;
+  /** この振替で済みにした予約。誤記録として取り消したら未実行に戻す */
+  settledIds: Set<string>;
 }
 
-function buildInput(doc: Document, palette: PanelPalette): HTMLInputElement {
+function buildInput(doc: Document, palette: PanelPalette, value: string): HTMLInputElement {
   const input = doc.createElement("input");
   input.type = "text";
+  input.value = value;
   input.placeholder = "コメント";
   input.style.cssText =
     `flex:1;min-width:0;box-sizing:border-box;font:inherit;color:inherit;background:transparent;` +
@@ -90,7 +100,11 @@ function buildHeader(context: PromptContext): HTMLDivElement {
   const header = context.doc.createElement("div");
   header.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
   const title = context.doc.createElement("span");
-  title.textContent = "振替を記録しました";
+  const { settled } = context.reservations;
+  title.textContent =
+    settled.length > 0
+      ? `振替を記録し、予約${settled.length}件を済みにしました`
+      : "振替を記録しました";
   title.style.cssText = "font-weight:600;";
   header.append(title, buildCloseButton(context));
   return header;
@@ -157,6 +171,7 @@ async function undoRecord(context: PromptContext): Promise<void> {
     return;
   }
   await context.store.deleteTransfer(context.record);
+  await context.reservations.mark([...context.settledIds], "pending");
   context.panel.remove();
 }
 
@@ -174,14 +189,51 @@ function buildUndoButton(context: PromptContext): HTMLButtonElement {
   return undo;
 }
 
+/** 選んだ予約のメモをコメントにする。自分で書いたコメントには触らない */
+async function followMemo(context: PromptContext, before: string, after: string): Promise<void> {
+  if (context.input.value.trim() !== before || before === after) {
+    return;
+  }
+  context.input.value = after;
+  await context.store.setComment(context.key, after);
+}
+
+function buildPicker(context: PromptContext): HTMLElement[] {
+  const { doc, palette, reservations, settledIds } = context;
+  return buildSettledPicker({
+    doc,
+    palette,
+    candidates: reservations.candidates,
+    settledIds,
+    mark: reservations.mark,
+    onMemoChange: (before, after) => followMemo(context, before, after),
+  });
+}
+
+function buildContext(doc: Document, store: HistoryStore, prompt: CommentPrompt): PromptContext {
+  const palette = resolvePalette(doc, prompt.theme);
+  return {
+    ...prompt,
+    doc,
+    store,
+    palette,
+    panel: buildPanel(doc, COMMENT_PANEL_ID, palette),
+    input: buildInput(doc, palette, prompt.comment),
+    settledIds: new Set(prompt.reservations.settled.map(({ id }) => id)),
+  };
+}
+
 /** 銀行サイトのCSSに影響されないよう、スタイルはすべてインラインで当てる */
 export function showCommentPrompt(doc: Document, store: HistoryStore, prompt: CommentPrompt): void {
   doc.querySelector(`#${COMMENT_PANEL_ID}`)?.remove();
-  const palette = resolvePalette(doc, prompt.theme);
-  const panel = buildPanel(doc, COMMENT_PANEL_ID, palette);
-  const input = buildInput(doc, palette);
-  const context: PromptContext = { doc, store, palette, panel, input, ...prompt };
-  panel.append(buildHeader(context), buildInputRow(context), buildSuggestionList(context));
+  const context = buildContext(doc, store, prompt);
+  const { panel, input } = context;
+  panel.append(
+    buildHeader(context),
+    ...buildPicker(context),
+    buildInputRow(context),
+    buildSuggestionList(context),
+  );
   appendSuggestionChips(context);
   panel.append(buildUndoButton(context));
   doc.body.append(panel);

@@ -89,14 +89,14 @@ function createApiCollector(doc: Document, collect: Collect): ApiCollector {
   };
 }
 
-/** 振替ページで見張るもの。振替の記録と、予約の入力 */
+/** 振替の記録と、予約の入力。成立した振替が予約を済みにするため、対で作る */
 function createTransferWatch(
   doc: Document,
   store: HistoryStore,
   now: () => number,
 ): Pick<TransferTracker, "handleClick" | "cancel"> & { handleMutation: () => void } {
   const reservations = createReservationPanel(doc, store);
-  const tracker = createTransferTracker(doc, store, now);
+  const tracker = createTransferTracker(doc, store, { now, reservations });
   return {
     handleClick: tracker.handleClick,
     handleMutation: (): void => {

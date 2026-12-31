@@ -2,6 +2,7 @@ import {
   changeState,
   combinedMemo,
   createReservation,
+  findSettlement,
   mergeReservations,
   pendingGroups,
 } from "./reservation.ts";
@@ -68,6 +69,56 @@ describe("pendingGroups", () => {
     expect(
       pendingGroups([reservation("a", { state: "done" }), reservation("b", { state: "deleted" })]),
     ).toStrictEqual([]);
+  });
+});
+
+describe("findSettlement", () => {
+  const reservations = [
+    reservation("a"),
+    reservation("b", { amount: 3000 }),
+    reservation("c", { to: bills }),
+  ];
+  const move = { from: wallet, to: savings };
+
+  function settle(
+    amount: number,
+    { from, to } = move,
+    stored = reservations,
+  ): { settled: string[]; candidates: string[] } {
+    const { settled, candidates } = findSettlement(stored, { from, to, amount });
+    return { settled: idsOf(settled), candidates: idsOf(candidates) };
+  }
+
+  it("口座の組の合計と同じ額なら、その組のすべてを片づけたとみなす", () => {
+    expect(settle(8000)).toStrictEqual({ settled: ["a", "b"], candidates: [] });
+  });
+
+  it("予約1件と同じ額なら、その1件だけを片づけたとみなす", () => {
+    expect(settle(3000)).toStrictEqual({ settled: ["b"], candidates: [] });
+  });
+
+  it("同じ内容の予約が2件あれば、古い1件だけを選ぶ", () => {
+    const twice = [reservation("a"), reservation("b")];
+
+    expect(settle(5000, move, twice)).toStrictEqual({ settled: ["a"], candidates: [] });
+  });
+
+  it("額が合わなければ推測せず、同じ口座の予約だけを候補にする", () => {
+    expect(settle(4999)).toStrictEqual({ settled: [], candidates: ["a", "b"] });
+  });
+
+  it("口座の違う振替や逆向きの振替とは突き合わせない", () => {
+    const none = { settled: [], candidates: [] };
+
+    expect(settle(5000, { from: savings, to: wallet })).toStrictEqual(none);
+    expect(settle(5000, { from: savings, to: bills })).toStrictEqual(none);
+  });
+
+  it("済んだ予約は候補にもしない", () => {
+    const done = [reservation("a", { state: "done" })];
+
+    expect(settle(5000, move, done)).toStrictEqual({ settled: [], candidates: [] });
+    expect(settle(4999, move, done)).toStrictEqual({ settled: [], candidates: [] });
   });
 });
 

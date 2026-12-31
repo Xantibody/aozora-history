@@ -1,9 +1,15 @@
 import { RESERVATION_PANEL_ID, buildReservationPanel } from "./reservation-view.ts";
-import type { Reservation, ReservationGroup } from "./domain/reservation.ts";
+import type {
+  Reservation,
+  ReservationGroup,
+  ReservationState,
+  Settlement,
+} from "./domain/reservation.ts";
 import { fillTransferForm, findTransferForm } from "./domain/transfer-form.ts";
-import { pendingGroups, sameMove } from "./domain/reservation.ts";
+import { findSettlement, pendingGroups, sameMove } from "./domain/reservation.ts";
 import { COMMENT_PANEL_ID } from "./comment-prompt.ts";
 import type { HistoryStore } from "./infrastructure/storage.ts";
+import type { TransferInput } from "./domain/parser.ts";
 import { parseTransferForm } from "./domain/parser.ts";
 import { resolvePalette } from "./panel-style.ts";
 
@@ -33,6 +39,8 @@ interface PanelState {
   dismissed: boolean;
   groups: ReservationGroup[];
   theme: string | null;
+  /** フォームへ入力した予約。後から予約が増えて合計が変わっていても、これを済みにする */
+  filled: ReservationGroup | null;
   message: string;
   verifyTimer: ReturnType<typeof setTimeout> | undefined;
   redraw: () => void;
@@ -64,6 +72,7 @@ async function fill(state: PanelState, group: ReservationGroup): Promise<void> {
   state.groups = pendingGroups(await state.store.reservations.load());
   const current = state.groups.some((candidate) => sameGroup(candidate, group));
   if (current && fillTransferForm(state.doc, group)) {
+    state.filled = group;
     verifyFill(state, group);
     return;
   }
@@ -131,9 +140,39 @@ function handleMutation(state: PanelState): void {
   }
 }
 
+/** 予約の状態を変え、一覧に反映する */
+async function mark(state: PanelState, ids: string[], next: ReservationState): Promise<void> {
+  // 予約と関係のない振替のたびに書き込むと、中身が同じでも同期が走る
+  if (ids.length > 0) {
+    await state.store.reservations.mark(ids, next);
+  }
+  await refresh(state);
+}
+
+/** 入力した予約どおりの振替ならその予約、手で入れた振替なら内容で探す */
+async function settlementOf(state: PanelState, transfer: TransferInput): Promise<Settlement> {
+  if (state.filled !== null && sameMove(state.filled, transfer)) {
+    return { settled: state.filled.reservations, candidates: [] };
+  }
+  return findSettlement(await state.store.reservations.load(), transfer);
+}
+
+async function settle(state: PanelState, transfer: TransferInput): Promise<Settlement> {
+  const settlement = await settlementOf(state, transfer);
+  // 入力した内容はこの振替で使い終わった。次の振替を、済んだ予約と取り違えない
+  state.filled = null;
+  state.message = "";
+  await mark(state, idsOf(settlement.settled), "done");
+  return settlement;
+}
+
 export interface ReservationPanel {
   /** DOMが変わるたびに呼ぶ。振替フォームが出たら一覧を出す */
   handleMutation: () => void;
+  /** 振替が成立したときに呼ぶ。片づいた予約があれば済みにする */
+  settle: (transfer: TransferInput) => Promise<Settlement>;
+  /** 予約の状態を変える。storeを直に変えると、一覧に古い予約が残る */
+  mark: (ids: string[], state: ReservationState) => Promise<void>;
   cancel: () => void;
 }
 
@@ -145,6 +184,7 @@ function initialState(doc: Document, store: HistoryStore): PanelState {
     dismissed: false,
     groups: [],
     theme: null,
+    filled: null,
     message: "",
     verifyTimer: undefined,
     // 描画はボタンの操作を渡し、その操作は描画を呼ぶ。輪を切るため後から入れる
@@ -165,6 +205,8 @@ export function createReservationPanel(doc: Document, store: HistoryStore): Rese
   doc.addEventListener("visibilitychange", onVisible);
   return {
     handleMutation: (): void => handleMutation(state),
+    settle: (transfer) => settle(state, transfer),
+    mark: (ids, next) => mark(state, ids, next),
     cancel: (): void => {
       clearTimeout(state.verifyTimer);
       doc.removeEventListener("visibilitychange", onVisible);
