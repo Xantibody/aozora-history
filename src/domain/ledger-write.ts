@@ -56,18 +56,6 @@ function deleteTransfer(ledger: LedgerData, transfer: TransferRecord, now: Clock
     : setComment(rest, { key: commentKey, text: "" }, now);
 }
 
-/** 足すはずの記録が、もう台帳にあるか。他の書き込みは繰り返しても増えないので問わない */
-function isAlreadyAdded(ledger: LedgerData, write: LedgerWrite): boolean {
-  if (write.kind === "addTransfer") {
-    const key = transferKey(write.transfer);
-    return ledger.transfers.some((record) => transferKey(record) === key);
-  }
-  if (write.kind === "addReservation") {
-    return ledger.reservations.some(({ id }) => id === write.reservation.id);
-  }
-  return false;
-}
-
 function applyChange(ledger: LedgerData, write: LedgerChange, now: Clock): LedgerData {
   switch (write.kind) {
     case "addSnapshot": {
@@ -98,9 +86,40 @@ function applyChange(ledger: LedgerData, write: LedgerChange, now: Clock): Ledge
   }
 }
 
-/** いまの台帳に書き込みを当てはめる */
+const EMPTY: LedgerData = {
+  snapshots: [],
+  transfers: [],
+  statements: [],
+  comments: {},
+  deletions: {},
+  reservations: [],
+};
+
+/** 記録を1件足す書き込みなら、その1件だけの台帳にする。他の書き込みならnull */
+function ledgerOfAdded(write: LedgerChange): LedgerData | null {
+  switch (write.kind) {
+    case "addSnapshot": {
+      return { ...EMPTY, snapshots: [write.snapshot] };
+    }
+    case "addTransfer": {
+      return { ...EMPTY, transfers: [write.transfer] };
+    }
+    case "addReservation": {
+      return { ...EMPTY, reservations: [write.reservation] };
+    }
+    default: {
+      return null;
+    }
+  }
+}
+
+/**
+ * いまの台帳に書き込みを当てはめる。
+ *
+ * 送り直された記録は、もう書かれていたり、間に新しい記録が書かれていたりする。
+ * 末尾に足すと重複や古い残高が最新として残るため、同期と同じ決まりで取り込む
+ */
 export function applyLedgerWrite(ledger: LedgerData, write: LedgerWrite, now: Clock): LedgerData {
-  return write.resent === true && isAlreadyAdded(ledger, write)
-    ? ledger
-    : applyChange(ledger, write, now);
+  const resent = write.resent === true ? ledgerOfAdded(write) : null;
+  return resent === null ? applyChange(ledger, write, now) : mergeLedgers(ledger, resent);
 }

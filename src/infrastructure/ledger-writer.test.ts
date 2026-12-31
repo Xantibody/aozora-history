@@ -124,6 +124,7 @@ describe("createRemoteLedgerWriter", () => {
   it.each<LedgerWrite>([
     { kind: "addTransfer", transfer },
     { kind: "addReservation", reservation },
+    { kind: "addSnapshot", snapshot: { takenAt: 1, updatedAt: "", accounts } },
   ])("書いた後、答える前に止まったら送り直し、記録は増やさない: $kind", async (added) => {
     const storage = slowStorage();
     const answer = answerLedgerWrites(createLedgerWriter(storage, now));
@@ -137,8 +138,8 @@ describe("createRemoteLedgerWriter", () => {
     await createRemoteLedgerWriter(send)(added);
 
     expect(send).toHaveBeenCalledTimes(2);
-    const { transfers, reservations } = await loadLedger(storage);
-    expect([...transfers, ...reservations]).toHaveLength(1);
+    const { transfers, reservations, snapshots } = await loadLedger(storage);
+    expect([...transfers, ...reservations, ...snapshots]).toHaveLength(1);
   });
 
   it("届く前に止まっていたら、送り直して記録する", async () => {
