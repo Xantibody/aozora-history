@@ -134,6 +134,45 @@ describe("予約ページ", () => {
     expect(field("amount").value).toBe(values.amount);
   });
 
+  it("保存が終わる前にもう一度押しても、同じ予約を2件作らない", async () => {
+    const { onAddReservation, redraw } = open();
+    const saving: (() => void)[] = [];
+    onAddReservation.mockReturnValue(
+      new Promise((resolve) => {
+        saving.push(resolve);
+      }),
+    );
+    write({ from: wallet.id, to: savings.id, amount: "5000" });
+
+    submit();
+    submit();
+    // 保存を待つ間に同期などで描き直されても、押せるようには戻らない
+    redraw();
+    submit();
+    expect(onAddReservation).toHaveBeenCalledTimes(1);
+
+    saving[0]();
+    await vi.waitFor(() => expect(field("amount").value).toBe(""));
+    write({ amount: "3000" });
+    submit();
+    expect(onAddReservation).toHaveBeenCalledTimes(2);
+  });
+
+  it("保存に失敗したら書きかけを残し、もう一度押せる", async () => {
+    const { onAddReservation } = open();
+    onAddReservation.mockRejectedValueOnce(new Error("容量不足"));
+    write({ from: wallet.id, to: savings.id, amount: "5000" });
+
+    submit();
+    await vi.waitFor(() =>
+      expect(root.querySelector(".reservation-error")!.textContent).toContain("保存できません"),
+    );
+    expect(field("amount").value).toBe("5000");
+
+    submit();
+    expect(onAddReservation).toHaveBeenCalledTimes(2);
+  });
+
   it("書きかけは、同期や取り込みで描き直しても消えない", () => {
     const { redraw } = open();
     write({ from: wallet.id, amount: "123", memo: "途中" });

@@ -88,17 +88,28 @@ function readDraft(ctx: RenderContext): ReservationInput | string {
   return typeof move === "string" ? move : { ...move, memo };
 }
 
-async function submit(ctx: RenderContext): Promise<void> {
-  const input = readDraft(ctx);
-  if (typeof input === "string") {
-    ctx.state.reservationError = input;
-    ctx.draw();
-    return;
+/** 予約を保存し、できなかった理由を返す。できたら空文字 */
+async function save(ctx: RenderContext, input: ReservationInput): Promise<string> {
+  try {
+    await ctx.handlers.onAddReservation(input);
+  } catch {
+    return "保存できませんでした。もう一度試してください";
   }
-  await ctx.handlers.onAddReservation(input);
-  ctx.state.reservationError = "";
   // 同じ口座の組で続けて書くことが多いので、口座は残す
   Object.assign(ctx.state.reservationDraft, { amount: "", memo: "" });
+  return "";
+}
+
+async function submit(ctx: RenderContext): Promise<void> {
+  const { state } = ctx;
+  // 保存が終わるまで書きかけは変わらない。もう一度読むと、同じ予約が増えてしまう
+  if (state.reservationSaving) {
+    return;
+  }
+  const input = readDraft(ctx);
+  state.reservationSaving = true;
+  state.reservationError = typeof input === "string" ? input : await save(ctx, input);
+  state.reservationSaving = false;
   ctx.draw();
 }
 
