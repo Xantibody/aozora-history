@@ -76,6 +76,11 @@ function memoInput(ctx: RenderContext): HTMLInputElement {
   return input;
 }
 
+/** 人が打った金額を読む。日本語入力のままだと、数字は全角に、カンマは「、」になる */
+function typedYen(text: string): number | null {
+  return parseYen(text.normalize("NFKC").replaceAll("、", ",").trim().replace(/円$/u, ""));
+}
+
 /** 書きかけから予約を組み立てる。決まりを守っていなければ、何を直せばよいかを返す */
 function readDraft(ctx: RenderContext): ReservationInput | string {
   const { fromId, toId, amount, memo } = ctx.state.reservationDraft;
@@ -83,8 +88,7 @@ function readDraft(ctx: RenderContext): ReservationInput | string {
   const move = readMove({
     from: accounts.get(fromId),
     to: accounts.get(toId),
-    // 日本語入力のまま打った全角の数字も受ける
-    amount: parseYen(amount.normalize("NFKC")),
+    amount: typedYen(amount),
   });
   return typeof move === "string" ? move : { ...move, memo };
 }

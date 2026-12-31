@@ -28,7 +28,7 @@ export function readMove({ from, to, amount }: MoveDraft): TransferInput | strin
     return "出金口座と入金口座には別の口座を選んでください";
   }
   if (amount === null || !Number.isInteger(amount) || amount < 1) {
-    return "金額は1円以上の数字で入力してください";
+    return "金額は1円以上の整数で入力してください（小数は使えません）";
   }
   return amount > MAX_AMOUNT ? "金額が大きすぎます" : { from, to, amount };
 }

@@ -166,21 +166,29 @@ describe("予約ページ", () => {
     expect(root.querySelector(".reservation-pairs")).toBeNull();
   });
 
-  it("全角の数字も金額として読む", () => {
-    const { onAddReservation } = open();
+  it.each(["3000", "3,000", "３０００", "３，０００", "3、000", "¥3,000", "3,000円", " 3000 円 "])(
+    "打ち方が違っても、同じ金額として読む: %s",
+    (amount) => {
+      const { onAddReservation } = open();
 
-    write({ from: wallet.id, to: savings.id, amount: "３０００" });
-    submit();
+      write({ from: wallet.id, to: savings.id, amount });
+      submit();
 
-    expect(onAddReservation.mock.calls[0][0].amount).toBe(3000);
-  });
+      expect(onAddReservation.mock.calls[0][0].amount).toBe(3000);
+    },
+  );
 
   it.each([
     [{ amount: "5000" }, "出金口座と入金口座を選んでください"],
     [{ from: wallet.id, to: wallet.id, amount: "5000" }, "別の口座を選んでください"],
-    [{ from: wallet.id, to: savings.id, amount: "" }, "1円以上の数字"],
-    [{ from: wallet.id, to: savings.id, amount: "0" }, "1円以上の数字"],
-    [{ from: wallet.id, to: savings.id, amount: "-100" }, "1円以上の数字"],
+    [{ from: wallet.id, to: savings.id, amount: "" }, "1円以上の整数"],
+    [{ from: wallet.id, to: savings.id, amount: "0" }, "1円以上の整数"],
+    [{ from: wallet.id, to: savings.id, amount: "-100" }, "1円以上の整数"],
+    [{ from: wallet.id, to: savings.id, amount: "1.5" }, "小数は使えません"],
+    [{ from: wallet.id, to: savings.id, amount: "１．５" }, "小数は使えません"],
+    // 数として読むと1円や1000円になるが、桁の打ち間違いかもしれないので断る
+    [{ from: wallet.id, to: savings.id, amount: "1.000" }, "小数は使えません"],
+    [{ from: wallet.id, to: savings.id, amount: "1,000.0" }, "小数は使えません"],
     [{ from: wallet.id, to: savings.id, amount: "9".repeat(20) }, "大きすぎます"],
   ])("足りない・おかしい内容では予約せず、理由を出す: %o", (values, reason) => {
     const { onAddReservation } = open();
